@@ -1,0 +1,73 @@
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+export const leads = sqliteTable("leads", {
+  id: text().primaryKey(),
+  owner: text().notNull(),
+  name: text().notNull(),
+  phone: text().notNull(),
+  source: text().notNull(),
+  campaign: text(),
+  contentUrl: text("content_url"),
+  location: text().notNull(),
+  language: text().notNull(),
+  interest: text().notNull(),
+  notes: text().notNull(),
+  stage: text().notNull(),
+  due: text(),
+  firstReply: text("first_reply"),
+  created: text().notNull(),
+  updated: text().notNull(),
+  revision: text().notNull(),
+}, (table) => [uniqueIndex("leads_owner_phone").on(table.owner, table.phone)]);
+
+export const quotes = sqliteTable("quotes", {
+  id: text().primaryKey(),
+  owner: text().notNull(),
+  leadId: text("lead_id").notNull().references(() => leads.id),
+  customer: text().notNull(),
+  phone: text().notNull(),
+  location: text().notNull(),
+  machine: text().notNull(),
+  quantity: integer().notNull(),
+  unitPrice: integer("unit_price").notNull(),
+  catalogPrices: text("catalog_prices"),
+  terms: text().notNull(),
+  created: text().notNull(),
+}, (table) => [index("quotes_owner_lead").on(table.owner, table.leadId)]);
+
+export const activity = sqliteTable("activity", {
+  id: text().primaryKey(),
+  owner: text().notNull(),
+  leadId: text("lead_id").notNull().references(() => leads.id),
+  kind: text().notNull(),
+  note: text().notNull(),
+  due: text(),
+  created: text().notNull(),
+}, (table) => [index("activity_owner_lead").on(table.owner, table.leadId)]);
+
+export const scheduledFollowups = sqliteTable("scheduled_followups", {
+  id: text().primaryKey(),
+  owner: text().notNull(),
+  leadId: text("lead_id").notNull().references(() => leads.id),
+  quoteId: text("quote_id").notNull().references(() => quotes.id),
+  scheduledAt: text("scheduled_at").notNull(),
+  message: text().notNull(),
+  status: text().notNull(),
+  approvedAt: text("approved_at"),
+  approvedPhone: text("approved_phone"),
+  revision: text().notNull(),
+}, (table) => [index("scheduled_followups_queue").on(table.owner, table.status, table.scheduledAt)]);
+
+export const marketProfiles = sqliteTable("market_profiles", {
+  owner: text().notNull(),
+  id: text().notNull(),
+  details: text().notNull(),
+}, (table) => [primaryKey({ columns: [table.owner, table.id] })]);
+
+export const marketWeeks = sqliteTable("market_weeks", {
+  owner: text().notNull(),
+  profileId: text("profile_id").notNull(),
+  week: text().notNull(),
+  publicValues: text("public_values"),
+  insightValues: text("insight_values"),
+}, (table) => [primaryKey({ columns: [table.owner, table.profileId, table.week] })]);

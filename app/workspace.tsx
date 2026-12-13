@@ -1,0 +1,691 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  ChartNoAxesCombined, CalendarClock, Check, ChevronRight, ClipboardList, Clock3,
+  FileText, LockKeyhole, MessageSquareText, Pencil, Plus, Search, Sprout, UserRound, UsersRound, X,
+} from "lucide-react";
+import { machines } from "./catalog";
+import { MarketDashboard } from "./market-dashboard";
+import {
+  afterDays, businessPhones, closed, factoryAddress, indiaDay, languages, outcomes, quoteNumber,
+  reasons, rupees, scheduleParts, showDate, showSchedule, sources, stages,
+  type Lead, type Quote, type ScheduledFollowup, type Stage, type Workspace,
+} from "./crm-model";
+
+type View = "Leads" | "Follow-ups" | "Quotations" | "Market & Social";
+type Modal =
+  | { type: "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
+  | { type: "schedule"; lead: Lead; quoteId?: string; scheduled?: ScheduledFollowup }
+  | { type: "scheduled"; lead: Lead; scheduled: ScheduledFollowup }
+  | { type: "preview"; quote: Quote; scheduled?: ScheduledFollowup };
+
+const navigation = [
+  {name: "Leads", icon: UsersRound}, {name: "Follow-ups", icon: CalendarClock},
+  {name: "Quotations", icon: FileText}, {name: "Market & Social", icon: ChartNoAxesCombined},
+] as const;
+const emptyWorkspace: Workspace = {leads: [], quotes: [], activity: [], scheduled: []};
+const findMachine = (id?: string) => machines.find(machine => machine.id === id);
+const quotationTitle = (quote: Quote) => quote.catalogPrices ? "All machines" : findMachine(quote.machine)?.name ?? "Machine quotation";
+const quotationAmount = (quote: Quote) => quote.catalogPrices ? "Prices by model" : rupees(quote.quantity * quote.unitPrice);
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase();
+const dueLabel = (date: string, today: string) => date < today ? "Overdue" : date === today ? "Due today" : "Upcoming";
+
+function WhatsAppIcon({size = 16}: {size?: number}) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+    <path d="M12 2a9.9 9.9 0 0 0-8.6 14.8L2 22l5.4-1.4A10 10 0 1 0 12 2Zm0 18a8 8 0 0 1-4.2-1.2l-.4-.2-2.6.7.7-2.6-.2-.4A8 8 0 1 1 12 20Z" />
+    <path d="M9 7.4c-.3-.5-.5-.5-.7-.5h-.5c-.2 0-.5.1-.7.4-.3.3-.9.9-.9 2.1 0 1.3.9 2.5 1 2.7.2.2 1.9 3 4.6 4 .6.3 1.1.4 1.5.5.6.2 1.2.2 1.6.1.6-.1 1.8-.7 2-1.4.3-.6.3-1.2.2-1.3-.1-.2-.3-.2-.6-.4l-1.8-.9c-.3-.1-.5-.2-.7.1l-.9 1c-.2.2-.4.3-.7.1-.3-.1-1.2-.4-2.2-1.3-.8-.7-1.3-1.5-1.4-1.8-.2-.3 0-.4.1-.6l.4-.5c.2-.1.2-.3.3-.5.1-.2 0-.4 0-.5L9 7.4Z" />
+  </svg>;
+}
+
+const approved = (entry: ScheduledFollowup, lead: Lead) => Boolean(entry.approvedAt && entry.approvedPhone === lead.phone);
+function followupStatus(entry: ScheduledFollowup, lead: Lead, now: string) {
+  if (entry.scheduledAt <= now) return approved(entry, lead) ? "Due to send" : "Due · review needed";
+  return approved(entry, lead) ? "Approved" : "Needs approval";
+}
+
+export function Brand() {
+  return <div className="brand">
+    <span className="brand-mark"><Sprout size={23} strokeWidth={2.15} aria-hidden /></span>
+    <span><strong>HARI HARA</strong><small>SUGARCANE MACHINERY</small></span>
+  </div>;
+}
+
+function Status({stage}: {stage: Stage}) {
+  return <span className={`status status-${stage}`}><i />{stages[stage]}</span>;
+}
+
+function Empty({icon, title, copy, action}: {icon: ReactNode; title: string; copy: string; action?: ReactNode}) {
+  return <div className="empty">
+    <span className="empty-icon">{icon}</span><strong>{title}</strong><p>{copy}</p>{action}
+  </div>;
+}
+
+async function request<T>(method = "GET", body?: object): Promise<T> {
+  const response = await fetch("/api/crm", {
+    method, cache: "no-store", headers: body ? {"Content-Type": "application/json"} : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const result = await response.json() as T & {error?: string; existingId?: string};
+  if (!response.ok) throw Object.assign(new Error(result.error || "Please try again."), {existingId: result.existingId});
+  return result;
+}
+
+export function Crm() {
+  const [data, setData] = useState(emptyWorkspace);
+  const [view, setView] = useState<View>("Leads");
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Stage | "all">("all");
+  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [clock, setClock] = useState(() => new Date());
+
+  async function refresh() {
+    const result = await request<Workspace>();
+    setData(result);
+    setLoadError("");
+    return result;
+  }
+
+  function load() {
+    setLoading(true);
+    refresh().catch((error: Error) => setLoadError(error.message)).finally(() => setLoading(false));
+  }
+
+  useEffect(load, []);
+  useEffect(() => {
+    const tick = () => setClock(new Date());
+    const timer = window.setInterval(tick, 15_000);
+    window.addEventListener("focus", tick);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", tick); };
+  }, []);
+
+  const today = indiaDay(clock);
+  const now = clock.toISOString();
+  const worklist = data.leads.filter(lead => lead.due && !closed(lead.stage))
+    .sort((a, b) => a.due!.localeCompare(b.due!) || a.name.localeCompare(b.name));
+  const due = worklist.filter(lead => lead.due! <= today);
+  const scheduled = data.scheduled.flatMap(entry => {
+    const lead = data.leads.find(item => item.id === entry.leadId);
+    const quote = data.quotes.find(item => item.id === entry.quoteId);
+    return lead && quote && entry.status === "scheduled" ? [{entry, lead, quote}] : [];
+  });
+  const visibleLeads = data.leads.filter(lead => {
+    const query = search.trim().toLocaleLowerCase();
+    const numbers = query.replace(/[\s()+-]/g, "");
+    const matches = [lead.name, lead.location, lead.source, lead.campaign, findMachine(lead.interest)?.name].some(field => field?.toLocaleLowerCase().includes(query))
+      || (!!numbers && /^[0-9]+$/.test(numbers) && (`91${lead.phone}`).includes(numbers));
+    return matches && (filter === "all" || filter === lead.stage);
+  });
+
+  function changeView(next: View) {
+    setView(next);
+    setNotice("");
+  }
+
+  const openLead = (lead: Lead) => setModal({type: "details", lead});
+  const addLead = () => setModal({type: "lead"});
+  const counters = [
+    {label: "Total leads", number: data.leads.length, icon: UsersRound, tone: "green", detail: "All customer inquiries",
+      action: () => {setFilter("all"); setSearch(""); changeView("Leads");}},
+    {label: "New inquiries", number: data.leads.filter(lead => lead.stage === "new").length,
+      icon: UserRound, tone: "blue", detail: "Ready for a first reply",
+      action: () => {setFilter("new"); setSearch(""); changeView("Leads");}},
+    {label: "Follow-ups due", number: due.length + scheduled.filter(({entry}) => entry.scheduledAt <= now).length,
+      icon: CalendarClock, tone: "amber", detail: "Calls and quotation follow-ups",
+      action: () => changeView("Follow-ups")},
+    {label: "Saved quotations", number: data.quotes.length, icon: FileText, tone: "purple", detail: "Ready to view or print",
+      action: () => changeView("Quotations")},
+  ];
+  const pageCopy = {
+    Leads: {title: "Lead inbox", subtitle: "Manage sugarcane machine inquiries from first contact to sale."},
+    "Follow-ups": {title: "Follow-up worklist", subtitle: "See which quotes are due to send and track upcoming calls."},
+    Quotations: {title: "Quotations", subtitle: "Review full-catalog and individual machine quotations."},
+    "Market & Social": {title: "Market & Social", subtitle: "Compare public visibility and see which channels bring machine inquiries."},
+  }[view];
+
+  return <>
+    <div className="shell">
+      <aside className="sidebar">
+        <Brand />
+        <nav aria-label="CRM navigation">
+          {navigation.map(({name, icon: Icon}) => <button key={name} type="button" onClick={() => changeView(name)}
+            aria-current={view === name ? "page" : undefined} className={view === name ? "nav-active" : ""}>
+            <Icon size={18} aria-hidden />{name}{view === name && <ChevronRight className="nav-chevron" size={16} aria-hidden />}
+          </button>)}
+        </nav>
+        <div className="sidebar-footer"><LockKeyhole size={16} aria-hidden /><span>Private workspace</span></div>
+      </aside>
+
+      <div className="main-shell">
+        <header className="topbar">
+          <span>Sales workspace <ChevronRight size={15} aria-hidden /> <strong>{view}</strong></span>
+          <span className="header-date"><Clock3 size={15} aria-hidden /> {showDate(today)} <span>IST</span></span>
+        </header>
+        <main className="main-content">
+          <div className="title-row">
+            <div><h1>{pageCopy.title}</h1><p>{pageCopy.subtitle}</p></div>
+            <button className="button primary" onClick={addLead}><Plus size={18} aria-hidden /> Add lead</button>
+          </div>
+          {view !== "Market & Social" && <div className="metrics">
+            {counters.map(({label, number, icon: Icon, tone, detail, action}) => <button type="button" className="metric panel" key={label} onClick={action}>
+              <span className={`metric-icon ${tone}`}><Icon size={19} aria-hidden /></span>
+              <span className="metric-label">{label}</span>
+              <strong>{loading || loadError ? "—" : number}</strong>
+              <small>{detail}</small>
+            </button>)}
+          </div>}
+
+          {notice && <p className="notice success" role="status"><Check size={17} aria-hidden />{notice}<button className="icon-button" aria-label="Dismiss status" onClick={() => setNotice("")}><X size={16} /></button></p>}
+          {loadError && <p className="notice error" role="alert">{loadError}<button className="button secondary small" onClick={load}>Retry</button></p>}
+
+          {view === "Market & Social" && <MarketDashboard data={data} today={today} crmReady={!loading && !loadError} />}
+
+          {view === "Leads" && <div className="lead-grid">
+            <section className="panel inbox">
+              <div className="panel-heading"><div><h2>Customer leads</h2><p>Open a lead to view details, create a quote or log an outcome.</p></div></div>
+              <div className="filters">
+                <label className="search"><Search size={17} aria-hidden /><input aria-label="Search leads" placeholder="Search name, phone or location" value={search} onChange={event => setSearch(event.target.value)} /></label>
+                <select aria-label="Filter leads by status" value={filter} onChange={event => setFilter(event.target.value as Stage | "all")}>
+                  <option value="all">All statuses</option>
+                  {Object.entries(stages).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </div>
+              {loading ? <p className="loading" role="status">Loading customer leads…</p> : !loadError && (
+                <div className="table-wrap">
+                  <table><thead><tr><th>Customer</th><th>Source</th><th>Status</th><th>Next action</th><th><span className="sr-only">Details</span></th></tr></thead>
+                    <tbody>{visibleLeads.map(lead => <tr key={lead.id}>
+                      <td><button type="button" className="customer-link" onClick={() => openLead(lead)}><span className="avatar">{initials(lead.name)}</span><span><strong>{lead.name}</strong><small>+91 {lead.phone}</small></span></button></td>
+                      <td>{lead.source}</td><td><Status stage={lead.stage} /></td>
+                      <td>{lead.due ? showDate(lead.due) : "—"}</td>
+                      <td><button className="icon-button" aria-label={`Open details for ${lead.name}`} onClick={() => openLead(lead)}><ChevronRight size={18} /></button></td>
+                    </tr>)}</tbody>
+                  </table>
+                  {!visibleLeads.length && (data.leads.length ?
+                    <Empty icon={<Search size={23} />} title="No matching leads" copy="Try another search or clear your filters."
+                      action={<button className="button secondary small" onClick={() => {setSearch(""); setFilter("all");}}>Clear filters</button>} /> :
+                    <Empty icon={<UsersRound size={24} />} title="No leads yet" copy="Add an inquiry to start your customer list."
+                      action={<button className="button secondary small" onClick={addLead}><Plus size={16} /> Add first lead</button>} />)}
+                </div>
+              )}
+            </section>
+            <div className="right-rail">
+              <section className="panel follow-card">
+                <div className="panel-heading"><div><h2>Next follow-ups</h2><p>Quotation messages and callbacks</p></div><span className="metric-icon amber"><CalendarClock size={18} /></span></div>
+                {!!scheduled.length && <ul className="mini-list">{scheduled.slice(0, 3).map(({entry, lead}) => <li key={entry.id}>
+                  <button onClick={() => setModal({type: "scheduled", lead, scheduled: entry})}><span><strong>{lead.name}</strong><small>{showSchedule(entry.scheduledAt)}</small></span><span className={`due-label ${entry.scheduledAt <= now ? "overdue" : ""}`}>{followupStatus(entry, lead, now)}</span></button>
+                </li>)}</ul>}
+                {worklist.length ? <ul className="mini-list">{worklist.slice(0, Math.max(0, 3 - scheduled.length)).map(lead => <li key={lead.id}>
+                  <button onClick={() => setModal({type: "followup", lead})}><span><strong>{lead.name}</strong><small>{showDate(lead.due!)}</small></span><span className={`due-label ${lead.due! < today ? "overdue" : ""}`}>{dueLabel(lead.due!, today)}</span></button>
+                </li>)}</ul> : !scheduled.length && <p className="rail-message">{loading ? "Loading follow-ups…" : "No follow-ups scheduled."}</p>}
+                <button className="text-button rail-link" onClick={() => changeView("Follow-ups")}>View follow-up worklist <ChevronRight size={16} /></button>
+              </section>
+              <section className="panel catalog-card">
+                <div className="panel-heading"><div><h2>Machine catalog</h2><p>Models available for quotations</p></div><span className="metric-icon green"><ClipboardList size={18} /></span></div>
+                <ul className="catalog-list">{machines.map(machine => <li key={machine.id}>
+                  <img alt="" src={machine.photo} width={35} height={35} /><span>{machine.name}</span><strong>{rupees(machine.price)}</strong>
+                </li>)}</ul>
+              </section>
+            </div>
+          </div>}
+
+          {view === "Follow-ups" && <div className="followup-panels"><section className="panel">
+            <div className="panel-heading"><div><h2>Quotation follow-ups</h2><p>Review and approve each follow-up before opening WhatsApp.</p></div></div>
+            {loading ? <p className="loading">Loading quotation follow-ups…</p> : !loadError && (scheduled.length ?
+              <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Quotation</th><th>Scheduled time</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+                <tbody>{scheduled.map(({entry, lead, quote}) => <tr key={entry.id}>
+                  <td><button className="customer-link" onClick={() => openLead(lead)}><strong>{lead.name}</strong></button></td>
+                  <td>{quotationTitle(quote)}</td><td>{showSchedule(entry.scheduledAt)}</td>
+                  <td><span className={`due-label ${entry.scheduledAt <= now ? "overdue" : ""}`}>{followupStatus(entry, lead, now)}</span></td>
+                  <td><button className="button secondary small" onClick={() => setModal({type: "scheduled", lead, scheduled: entry})}><WhatsAppIcon /> Review follow-up</button></td>
+                </tr>)}</tbody></table></div> : <Empty icon={<MessageSquareText size={24} />} title="No quotation follow-ups" copy="Save a quotation and select Schedule follow-up." />)}
+          </section><section className="panel">
+            <div className="panel-heading"><div><h2>Scheduled callbacks</h2><p>Earliest next action first, in India time.</p></div></div>
+            {loading ? <p className="loading">Loading callbacks…</p> : !loadError && (worklist.length ?
+              <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Next action</th><th>Timing</th><th>Outcome</th><th><span className="sr-only">Action</span></th></tr></thead>
+                <tbody>{worklist.map(lead => <tr key={lead.id}>
+                  <td><button className="customer-link" onClick={() => openLead(lead)}><span><strong>{lead.name}</strong><small>+91 {lead.phone}</small></span></button></td>
+                  <td>{showDate(lead.due!)}</td><td><span className={`due-label ${lead.due! < today ? "overdue" : ""}`}>{dueLabel(lead.due!, today)}</span></td>
+                  <td><Status stage={lead.stage} /></td><td><button className="button secondary small" onClick={() => setModal({type: "followup", lead})}>Log outcome</button></td>
+                </tr>)}</tbody></table></div> : <Empty icon={<CalendarClock size={24} />} title="No callbacks scheduled" copy="Open a lead to record a first reply or choose a next action date." />)}
+          </section></div>}
+
+          {view === "Quotations" && <section className="panel">
+            <div className="panel-heading"><div><h2>Saved quotations</h2><p>Select a quotation to open the print-ready document.</p></div></div>
+            {loading ? <p className="loading">Loading quotations…</p> : !loadError && (data.quotes.length ?
+              <div className="table-wrap"><table><thead><tr><th>Quotation</th><th>Customer</th><th>Model selection</th><th>Pricing</th><th>Date</th><th><span className="sr-only">Action</span></th></tr></thead>
+                <tbody>{data.quotes.map(quote => <tr key={quote.id}>
+                  <td><button className="text-button" onClick={() => setModal({type: "preview", quote})}>{quoteNumber(quote.id)}</button></td>
+                  <td>{quote.customer}</td><td>{quotationTitle(quote)}</td><td>{quotationAmount(quote)}</td>
+                  <td>{showDate(quote.created)}</td><td><button className="button secondary small" onClick={() => setModal({type: "preview", quote})}>View quote</button></td>
+                </tr>)}</tbody></table></div> : <Empty icon={<FileText size={24} />} title="No quotations yet" copy="Open a customer lead and select New quotation." />)}
+          </section>}
+        </main>
+      </div>
+    </div>
+
+    {modal && <CrmDialog key={modal.type + (modal.type === "preview" ? modal.quote.id : modal.lead?.id ?? "")}
+      modal={modal} data={data} close={() => setModal(null)} navigate={setModal}
+      saved={async (message, result, action) => {
+        let latest: Workspace;
+        try {
+          latest = await refresh();
+        } catch (error) {
+          setModal(null);
+          setNotice(message);
+          setLoadError((error as Error).message);
+          return;
+        }
+        setNotice(message);
+        if (action === "quote" || action === "catalogQuote") {
+          const quote = latest.quotes.find(item => item.id === result.id);
+          setModal(quote ? {type: "preview", quote} : null);
+        } else {
+          const lead = latest.leads.find(item => item.id === result.id);
+          const followup = latest.scheduled.find(item => item.id === result.scheduleId);
+          setModal(lead && followup ? {type: "scheduled", lead, scheduled: followup} : lead ? {type: "details", lead} : null);
+        }
+      }} />}
+    {modal?.type === "preview" && <div className="printed-quote"><QuoteDocument quote={modal.quote} /></div>}
+  </>;
+}
+
+type DialogProps = {
+  modal: Modal; data: Workspace; close: () => void; navigate: (modal: Modal) => void;
+  saved: (message: string, result: {id: string; scheduleId?: string}, action: string) => Promise<void>;
+};
+
+function CrmDialog({modal, data, close, navigate, saved}: DialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const lastQuoteRequest = useRef<{ values: string; id: string }>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [duplicate, setDuplicate] = useState<Lead>();
+  const lead = "lead" in modal ? modal.lead : undefined;
+  const leadQuotes = data.quotes.filter(quote => quote.leadId === lead?.id);
+  const leadScheduled = data.scheduled.filter(entry => entry.leadId === lead?.id && entry.status === "scheduled");
+  const quoteLead = modal.type === "preview" ? data.leads.find(item => item.id === modal.quote.leadId) : undefined;
+  const title = {
+    lead: lead ? "Edit customer details" : "Add lead",
+    details: "Customer details", followup: "Log follow-up", draft: "Customer reply draft",
+    quote: "New quotation", preview: "Quotation preview", schedule: "Schedule follow-up", scheduled: "Scheduled quotation follow-up",
+  }[modal.type];
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  async function submit(action: string, values: object, message: string) {
+    setBusy(true);
+    setError("");
+    setDuplicate(undefined);
+    try {
+      const creatingQuote = action === "quote" || action === "catalogQuote";
+      if (creatingQuote) {
+        const serialized = JSON.stringify(values);
+        if (lastQuoteRequest.current?.values !== serialized) {
+          lastQuoteRequest.current = { values: serialized, id: crypto.randomUUID() };
+        }
+      }
+      const result = await request<{id: string; scheduleId?: string}>("POST", {action, id: lead?.id, revision: lead?.revision,
+        operationId: creatingQuote ? lastQuoteRequest.current?.id : undefined, ...values});
+      await saved(message, result, action);
+    } catch (failure) {
+      const result = failure as Error & { existingId?: string };
+      setError(result.message);
+      setDuplicate(data.leads.find(item => item.id === result.existingId));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const feedback = (error || duplicate) && <div className="notice error dialog-notice" role="alert">
+    {error}{duplicate && <button className="text-button" type="button" onClick={() => navigate({type: "details", lead: duplicate})}>Open existing lead</button>}
+  </div>;
+  const actions = (label: string) => <div className="form-actions">{feedback}
+    <div><button className="button secondary" type="button" onClick={close} disabled={busy}>Cancel</button>
+      <button className="button primary" type="submit" disabled={busy}>{busy ? "Saving…" : label}</button></div>
+  </div>;
+  const machineOptions = machines.map(machine => <option key={machine.id} value={machine.id}>{machine.name}</option>);
+
+  return <dialog ref={dialog} className={`dialog ${modal.type === "preview" ? "wide-dialog" : ""}`} aria-labelledby="dialog-title"
+    onCancel={event => {event.preventDefault(); if (!busy) close();}} onClick={event => {
+      if (event.target !== event.currentTarget || busy) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+    }}>
+    <div className="dialog-heading"><h2 id="dialog-title">{title}</h2><button className="icon-button" aria-label="Close dialog" disabled={busy} onClick={close}><X size={21} /></button></div>
+    {modal.type === "lead" && <form onSubmit={event => {
+      event.preventDefault();
+      submit("lead", Object.fromEntries(new FormData(event.currentTarget)), lead ? "Customer details updated." : "Lead saved.");
+    }}>
+      <div className="dialog-body form-grid">
+        <label>Customer name<input name="name" autoComplete="off" required maxLength={100} defaultValue={lead?.name} placeholder="Name in Telugu or English" autoFocus /></label>
+        <label>Mobile number<input name="phone" type="tel" required maxLength={32} defaultValue={lead?.phone} placeholder="10-digit Indian mobile" /></label>
+        <label>Location<input name="location" maxLength={160} defaultValue={lead?.location} placeholder="Village, city or district" /></label>
+        <label>Lead source<select name="source" defaultValue={lead?.source ?? "Justdial"}>{sources.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>Preferred language<select name="language" defaultValue={lead?.language ?? "Telugu"}>{languages.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>Machine interest<select name="interest" defaultValue={lead?.interest ?? ""}><option value="">Undecided</option>{machineOptions}</select></label>
+        <label>Post, video or campaign<input name="campaign" maxLength={120} defaultValue={lead?.campaign ?? ""} placeholder="Optional, e.g. 1 HP Telugu demo" /></label>
+        <label>Source link<input name="contentUrl" type="url" maxLength={500} defaultValue={lead?.contentUrl ?? ""} placeholder="Optional HTTPS link" /></label>
+        <label className="span-full">Customer notes<textarea name="notes" rows={3} maxLength={1500} defaultValue={lead?.notes} placeholder="Requirements, budget or conversation notes" /></label>
+      </div>
+      {actions(lead ? "Save changes" : "Save lead")}
+    </form>}
+
+    {modal.type === "details" && lead && <div className="dialog-body">
+      <div className="profile"><span className="avatar">{initials(lead.name)}</span><div><h3>{lead.name}</h3><p>+91 {lead.phone}</p></div><Status stage={lead.stage} /></div>
+      <dl className="facts">
+        <div><dt>Location</dt><dd>{lead.location || "—"}</dd></div>
+        <div><dt>Lead source</dt><dd>{lead.source}</dd></div>
+        {(lead.campaign || lead.contentUrl) && <div><dt>Post, video or campaign</dt><dd>
+          {lead.contentUrl ? <a href={lead.contentUrl} target="_blank" rel="noreferrer">{lead.campaign || "Open source post"}</a> : lead.campaign}
+        </dd></div>}
+        <div><dt>Preferred language</dt><dd>{lead.language}</dd></div>
+        <div><dt>Machine interest</dt><dd>{findMachine(lead.interest)?.name ?? "Undecided"}</dd></div>
+        <div><dt>Next action</dt><dd>{lead.due ? showDate(lead.due) : "None scheduled"}</dd></div>
+        <div><dt>First reply</dt><dd>{lead.firstReply ? showDate(lead.firstReply) : "Not recorded"}</dd></div>
+      </dl>
+      {lead.notes && <div className="text-panel"><h3>Customer notes</h3><p>{lead.notes}</p></div>}
+      <div className="profile-actions">
+        <button className="button secondary small" onClick={() => navigate({type: "lead", lead})}><Pencil size={15} /> Edit details</button>
+        <button className="button secondary small" onClick={() => navigate({type: "followup", lead})}><CalendarClock size={16} /> Log follow-up</button>
+        {!closed(lead.stage) && <button className="button secondary small" onClick={() => navigate({type: "draft", lead})}><MessageSquareText size={16} /> Reply draft</button>}
+        {!closed(lead.stage) && !!leadQuotes.length && <button className="button secondary small" onClick={() => navigate({type: "schedule", lead})}><WhatsAppIcon /> Schedule WhatsApp follow-up</button>}
+        {lead.stage !== "stop" && <button className="button primary small" onClick={() => navigate({type: "quote", lead})}><Plus size={16} /> New quotation</button>}
+      </div>
+      <div className="detail-history">
+        <h3>Saved quotations</h3>
+        {leadQuotes.length ? <ul className="history">{leadQuotes.map(quote =>
+          <li key={quote.id}><button className="text-button" onClick={() => navigate({type: "preview", quote})}>{quoteNumber(quote.id)}</button> <span>{quotationTitle(quote)} · {quotationAmount(quote)}</span></li>
+        )}</ul> : <p>No quotations for this lead yet.</p>}
+        {!!leadScheduled.length && <><h3>Scheduled quotation follow-ups</h3><ul className="history">{leadScheduled.map(entry => {
+          const quote = leadQuotes.find(item => item.id === entry.quoteId);
+          return <li key={entry.id}><button className="text-button" onClick={() => navigate({type: "scheduled", lead, scheduled: entry})}>{showSchedule(entry.scheduledAt)}</button> <span>{quote && quotationTitle(quote)}</span></li>;
+        })}</ul></>}
+        <h3>Follow-up history</h3>
+        {data.activity.some(entry => entry.leadId === lead.id) ? <ul className="history">{data.activity.filter(entry => entry.leadId === lead.id).map(entry =>
+          <li key={entry.id}><strong>{entry.kind}</strong><small>{showDate(entry.created)}{entry.due ? ` · Next action ${showDate(entry.due)}` : ""}</small>{entry.note && <p>{entry.note}</p>}</li>
+        )}</ul> : <p>No activity recorded.</p>}
+      </div>
+    </div>}
+
+    {modal.type === "followup" && lead && <FollowupForm lead={lead}
+      save={values => submit("followup", values, "Follow-up recorded.")} actions={actions} />}
+    {modal.type === "draft" && lead && <DraftForm lead={lead} quotes={leadQuotes}
+      record={() => submit("reply", {}, "First reply recorded. The callback is on the worklist.")} busy={busy} feedback={feedback} />}
+    {modal.type === "quote" && lead && <QuoteForm lead={lead} startWithCatalog={!leadQuotes.some(quote => quote.catalogPrices)}
+      save={(action, values) => submit(action, values, "Quotation saved.")} actions={actions} />}
+    {modal.type === "schedule" && <ScheduleForm lead={modal.lead} quotes={leadQuotes} selected={modal.quoteId} existing={modal.scheduled}
+      save={values => submit("schedule", values, modal.scheduled ? "Follow-up rescheduled." : "Follow-up added to the worklist.")} actions={actions} />}
+    {modal.type === "scheduled" && <ScheduledDetails lead={modal.lead} entry={modal.scheduled}
+      quote={leadQuotes.find(item => item.id === modal.scheduled.quoteId)} busy={busy} feedback={feedback} navigate={navigate}
+      approve={() => submit("approveSchedule", {scheduleId: modal.scheduled.id, scheduleRevision: modal.scheduled.revision, phone: modal.lead.phone},
+        "Follow-up approved for manual sending.")}
+      finish={status => submit("finishSchedule", {scheduleId: modal.scheduled.id, scheduleRevision: modal.scheduled.revision, status},
+        status === "sent" ? "Manual send recorded." : "Follow-up cancelled.")} />}
+    {modal.type === "preview" && <>
+      <div className="dialog-body quote-preview"><QuoteDocument quote={modal.quote} /></div>
+      <div className="form-actions"><div>
+        {quoteLead && modal.scheduled ? <button className="button secondary" onClick={() => navigate({type: "scheduled", lead: quoteLead, scheduled: modal.scheduled!})}>Back to follow-up</button> :
+          <button className="button secondary" onClick={close}>Close preview</button>}
+        {quoteLead && !closed(quoteLead.stage) && !modal.scheduled && <button className="button secondary" onClick={() => navigate({type: "schedule", lead: quoteLead, quoteId: modal.quote.id})}><WhatsAppIcon /> Schedule follow-up</button>}
+        <button className="button primary" onClick={() => window.print()}><FileText size={17} /> Print / Save as PDF</button></div></div>
+    </>}
+  </dialog>;
+}
+
+type FormActions = (label: string) => ReactNode;
+type Save = (values: object) => void;
+
+function FollowupForm({lead, save, actions}: {lead: Lead; save: Save; actions: FormActions}) {
+  const [stage, setStage] = useState<Exclude<Stage, "new">>(lead.stage === "new" ? "waiting" : lead.stage);
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    save({stage, due: fields.get("due") ?? "", reason: fields.get("reason") ?? "", note: fields.get("note")});
+  }
+  return <form onSubmit={handleSubmit}>
+    <div className="dialog-body form-grid">
+      <p className="form-context span-full">{lead.name} · +91 {lead.phone}</p>
+      {!closed(lead.stage) && <section className="text-panel span-full"><h3>Callback script</h3><p lang="te">నమస్తే {lead.name} గారు! హరి హర మెషినరీ నుంచి మాట్లాడుతున్నాను. మీకు పంపిన మెషిన్ల వివరాలు చూశారా? ఏ మెషిన్ గురించి తెలుసుకోవాలనుకుంటున్నారు?</p></section>}
+      <label>Customer outcome<select value={stage} onChange={event => setStage(event.target.value as typeof stage)}>{outcomes.map(value => <option key={value} value={value}>{stages[value]}</option>)}</select></label>
+      <label>Next action date<input name="due" type="date" defaultValue={lead.due ?? ""} min="1900-01-01" max="2199-12-31"
+        disabled={closed(stage)} required={stage === "revisit" || stage === "demo"} /></label>
+      {stage === "lost" && <label className="span-full">Reason<select name="reason" required defaultValue=""><option value="">Choose a reason</option>{reasons.map(reason => <option key={reason}>{reason}</option>)}</select></label>}
+      <label className="span-full">Call note<textarea name="note" rows={3} maxLength={1500} placeholder="What did the customer say?" /></label>
+    </div>
+    {actions("Save outcome")}
+  </form>;
+}
+
+function draftText(name: string, language: string, quote?: Quote, machineId?: string) {
+  const machine = findMachine(quote?.machine || machineId);
+  const amount = quote ? quote.unitPrice * quote.quantity : machine?.price;
+  const catalog = quote?.catalogPrices && (language === "Telugu"
+    ? "మా అన్ని చెరకు జ్యూస్ మెషిన్ల మోడల్స్, ధరలు ఈ కొటేషన్‌లో ఉన్నాయి. మీకు నచ్చిన మోడల్ చెప్పండి."
+    : "The attached quotation lists all of our sugarcane juice machine models and prices. Please tell us which model you're interested in.");
+  const model = machine && amount && (language === "Telugu"
+    ? `మీరు అడిగిన ${machine.name} చెరకు జ్యూస్ మెషిన్ ${quote ? "కొటేషన్ మొత్తం" : "ధర"} ${rupees(amount)}. ఈ ధరలో GST కలిపి ఉంది.`
+    : `The ${quote ? "quotation total" : "price"} for the ${machine.name} sugarcane juice machine is ${rupees(amount)}, including GST.`);
+  if (language === "Telugu") return [
+    `నమస్తే ${name} గారు! హరి హర మెషినరీకి స్వాగతం.`,
+    catalog || model || "మా చెరకు జ్యూస్ మెషిన్ల మోడల్స్, ధరలు తెలుసుకోవడానికి మీకు కావాల్సిన మెషిన్ గురించి చెప్పండి.",
+    "మాతో మాట్లాడటానికి: [Business phone pending]",
+  ].join("\n");
+  return [
+    `Hello ${name}, thank you for contacting Hari Hara Machinery.`,
+    catalog || model || "Please tell us which sugarcane juice machine you are interested in so we can share the details.",
+    "Contact us at [Business phone pending].",
+  ].join("\n");
+}
+
+function DraftForm({lead, quotes, record, busy, feedback}: {
+  lead: Lead; quotes: Quote[]; record: () => void; busy: boolean; feedback: ReactNode;
+}) {
+  const [language, setLanguage] = useState(lead.language === "English" ? "English" : "Telugu");
+  const [reference, setReference] = useState("");
+  const [message, setMessage] = useState(() => draftText(lead.name, language, undefined, lead.interest));
+  const [copied, setCopied] = useState("");
+  const locationLink = factoryAddress;
+  const [location, setLocation] = useState(() => (language === "Telugu" ? "మా ఫ్యాక్టరీ లొకేషన్" : "Our factory location") + "\n" + locationLink);
+
+  function updateDraft(nextLanguage: string, nextReference: string) {
+    setLanguage(nextLanguage);
+    setReference(nextReference);
+    setMessage(draftText(lead.name, nextLanguage, quotes.find(quote => quote.id === nextReference), lead.interest));
+    if (nextLanguage !== language) setLocation((nextLanguage === "Telugu" ? "మా ఫ్యాక్టరీ లొకేషన్" : "Our factory location") + "\n" + locationLink);
+    setCopied("");
+  }
+
+  async function copy(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(label + " copied.");
+    } catch {
+      setCopied("Select the draft text and copy it manually.");
+    }
+  }
+
+  return <>
+    <div className="dialog-body form-grid">
+      <p className="form-context span-full">Prepare a message for {lead.name}. Record the first reply after you send it yourself.</p>
+      <label>Draft language<select value={language} onChange={event => updateDraft(event.target.value, reference)}><option>Telugu</option><option>English</option></select></label>
+      <label>Quotation reference<select value={reference} onChange={event => updateDraft(language, event.target.value)}>
+        <option value="">{lead.interest ? "Use machine interest" : "General inquiry"}</option>
+        {quotes.map(quote => <option key={quote.id} value={quote.id}>{quoteNumber(quote.id)} · {quotationTitle(quote)}</option>)}
+      </select></label>
+      <label className="span-full">Greeting and machine details<textarea lang={language === "Telugu" ? "te" : "en"} rows={4} value={message} onChange={event => setMessage(event.target.value)} /></label>
+      <button className="button secondary small field-button span-full" onClick={() => copy(message, "Greeting")}>Copy greeting</button>
+      <label className="span-full">Factory location<textarea lang={language === "Telugu" ? "te" : "en"} rows={3} value={location} onChange={event => setLocation(event.target.value)} /></label>
+      <button className="button secondary small field-button span-full" onClick={() => copy(location, "Factory location")}>Copy location</button>
+      {copied && <p className="copy-status span-full" role="status">{copied}</p>}
+    </div>
+    <div className="form-actions">{feedback}<div>
+      <span className="form-tip">{lead.firstReply ? `First reply recorded on ${showDate(lead.firstReply)}` : "Schedules a callback two days later."}</span>
+      <button className="button primary" type="button" onClick={record} disabled={busy || !!lead.firstReply}>{busy ? "Recording…" : "Record first reply"}</button>
+    </div></div>
+  </>;
+}
+
+function scheduledMessage(lead: Lead, quote: Quote) {
+  if (quote.catalogPrices) return draftText(lead.name, lead.language === "English" ? "English" : "Telugu", quote);
+  const machine = quotationTitle(quote);
+  const total = quotationAmount(quote);
+  return lead.language === "English"
+    ? `Hello ${lead.name}, here is the quotation for the ${machine} sugarcane juice machine you asked about. The total is ${total}, including GST. Let us know if you have any questions or would like a demo.
+Hari Hara Machinery · [Business phone pending]`
+    : `నమస్తే ${lead.name} గారు! మీరు అడిగిన ${machine} చెరకు జ్యూస్ మెషిన్ కొటేషన్ ఇది. GSTతో కలిపి మొత్తం ${total}. ఏమైనా సందేహాలు ఉన్నా, డెమో కావాలన్నా మాకు చెప్పండి.
+హరి హర మెషినరీ · [Business phone pending]`;
+}
+
+function ScheduleForm({lead, quotes, selected, existing, save, actions}: {
+  lead: Lead; quotes: Quote[]; selected?: string; existing?: ScheduledFollowup; save: Save; actions: FormActions;
+}) {
+  const initial = quotes.find(quote => quote.id === (existing?.quoteId ?? selected))
+    ?? (lead.firstReply ? quotes.find(quote => quote.machine === lead.interest) : quotes.find(quote => quote.catalogPrices))
+    ?? quotes[0];
+  const [quoteId, setQuoteId] = useState(initial?.id ?? "");
+  const [message, setMessage] = useState(() => existing?.message ?? (initial ? scheduledMessage(lead, initial) : ""));
+  const opId = useRef<string>(null);
+  const local = existing ? scheduleParts(existing.scheduledAt) : {date: afterDays(indiaDay(), 1), time: "11:00"};
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    opId.current ??= crypto.randomUUID();
+    save({scheduleId: existing?.id ?? opId.current, scheduleRevision: existing?.revision, quoteId,
+      date: fields.get("date"), time: fields.get("time"), message});
+  }
+
+  return <form onSubmit={handleSubmit}>
+    <div className="dialog-body form-grid">
+      <div className="text-panel span-full"><h3>Review required before sending</h3>
+        <p>The owner reviews this message and quotation, then sends it manually in WhatsApp.</p></div>
+      <p className="form-context span-full">{lead.name} · +91 {lead.phone}</p>
+      <label className="span-full">Quotation<select value={quoteId} required onChange={event => {
+        const quote = quotes.find(item => item.id === event.target.value);
+        if (quote) {setQuoteId(quote.id); setMessage(scheduledMessage(lead, quote));}
+      }}>{quotes.map(quote => <option key={quote.id} value={quote.id}>{quoteNumber(quote.id)} · {quotationTitle(quote)}</option>)}</select></label>
+      <label>Follow-up date<input type="date" name="date" required min={indiaDay()} max="2199-12-31" defaultValue={local.date} /></label>
+      <label>Follow-up time (IST)<input type="time" name="time" required defaultValue={local.time} /></label>
+      <label className="span-full">Follow-up message<textarea name="message" rows={5} required maxLength={1500}
+        value={message} onChange={event => setMessage(event.target.value)} /></label>
+    </div>
+    {actions(existing ? "Save new time" : "Save follow-up")}
+  </form>;
+}
+
+function ScheduledDetails({lead, entry, quote, busy, feedback, navigate, approve, finish}: {
+  lead: Lead; entry: ScheduledFollowup; quote?: Quote; busy: boolean; feedback: ReactNode;
+  navigate: (modal: Modal) => void; approve: () => void; finish: (status: "sent" | "cancelled") => void;
+}) {
+  const [copyStatus, setCopyStatus] = useState("");
+  const canSend = approved(entry, lead);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(entry.message);
+      setCopyStatus("Message copied.");
+    } catch {
+      setCopyStatus("Select and copy the message manually.");
+    }
+  }
+  return <>
+    <div className="dialog-body form-grid">
+      <div className="form-context span-full"><strong>{lead.name}</strong> · +91 {lead.phone}<br />{showSchedule(entry.scheduledAt)}</div>
+      {quote && <div className="text-panel span-full"><h3>{quotationTitle(quote)} · {quoteNumber(quote.id)}</h3>
+        <p>{canSend ? "Save the quotation as a PDF and attach it in WhatsApp." : "Review the quotation, recipient and message before approving."}</p>
+        <button className="text-button" type="button" onClick={() => navigate({type: "preview", quote, scheduled: entry})}>Open quotation</button>
+      </div>}
+      <label className="span-full">Follow-up message<textarea rows={5} readOnly value={entry.message} /></label>
+      {canSend ? <div className="scheduled-actions span-full">
+        <p className="form-context"><Check size={16} aria-hidden /> Approved by owner · {showSchedule(entry.approvedAt!)}</p>
+        <button className="button secondary small" type="button" onClick={copy}>Copy message</button>
+        <a className="button whatsapp small" href={`/api/crm/whatsapp?followup=${entry.id}`} target="_blank" rel="noreferrer"><WhatsAppIcon /> Open WhatsApp chat</a>
+      </div> : <p className="form-context span-full">Owner approval is needed before opening WhatsApp.</p>}
+      {copyStatus && <p className="copy-status span-full" role="status">{copyStatus}</p>}
+    </div>
+    <div className="form-actions">{feedback}<div>
+      <button className="button secondary" type="button" disabled={busy} onClick={() => finish("cancelled")}>Cancel follow-up</button>
+      <button className="button secondary" type="button" disabled={busy} onClick={() => navigate({type: "schedule", lead, scheduled: entry})}>Reschedule</button>
+      {canSend ? <button className="button primary" type="button" disabled={busy} onClick={() => finish("sent")}>Mark as sent</button> :
+        <button className="button primary" type="button" disabled={busy} onClick={approve}><Check size={16} aria-hidden /> Approve follow-up</button>}
+    </div></div>
+  </>;
+}
+
+function QuoteForm({lead, startWithCatalog, save, actions}: {
+  lead: Lead; startWithCatalog: boolean; save: (action: string, values: object) => void; actions: FormActions;
+}) {
+  const initial = findMachine(lead.interest) ?? machines[0];
+  const [full, setFull] = useState(startWithCatalog);
+  const [machineId, setMachine] = useState(initial.id);
+  const [unitPrice, setUnitPrice] = useState(String(initial.price));
+  const [quantity, setQuantity] = useState("1");
+  const machine = findMachine(machineId) ?? initial;
+  return <form onSubmit={event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const terms = form.get("terms");
+    if (full) {
+      save("catalogQuote", {prices: machines.map(model => Number(form.get(model.id))), terms});
+    } else {
+      save("quote", {machine: machineId, quantity: Number(quantity), unitPrice: Number(unitPrice), terms});
+    }
+  }}>
+    <div className="dialog-body form-grid">
+      <p className="form-context span-full">Quotation for <strong>{lead.name}</strong></p>
+      <label className="span-full">Quotation type<select value={full ? "catalog" : "machine"} onChange={event => setFull(event.target.value === "catalog")}>
+        <option value="catalog">All machines</option><option value="machine">One machine</option>
+      </select></label>
+      {full ? <fieldset className="catalog-prices span-full">
+        <legend>Price per machine (₹, GST included)</legend>
+        <p className="form-context">Send this quotation when the customer is still choosing a model.</p>
+        {machines.map(model => <label key={model.id}><span><img src={model.photo} alt="" width={32} height={32} />{model.name}</span>
+          <input name={model.id} type="number" required min={1} max={10000000} step={1} defaultValue={model.price} />
+        </label>)}
+      </fieldset> : <>
+      <label className="span-full">Machine model<select value={machineId} onChange={event => {
+        const next = findMachine(event.target.value);
+        if (next) {setMachine(next.id); setUnitPrice(String(next.price));}
+      }}>{machines.map(model => <option key={model.id} value={model.id}>{model.name} · {rupees(model.price)}</option>)}</select></label>
+      <div className="machine-preview span-full"><img alt={machine.name} src={machine.photo} />
+        <div><strong>{machine.name}</strong><p>SS 304 stainless steel · {machine.motor} single-phase motor</p><p>{machine.output} glasses per hour (200 ml)</p></div>
+      </div>
+      <label>Quantity<input type="number" required min={1} max={100} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
+      <label>Unit price (₹, GST included)<input type="number" required min={1} max={10000000} step={1} value={unitPrice} onChange={event => setUnitPrice(event.target.value)} /></label>
+      <div className="total span-full"><span>Quotation total <small>GST included</small></span><strong>{rupees(Number(unitPrice) * Number(quantity))}</strong></div>
+      </>}
+      <label className="span-full">Terms or delivery notes<textarea name="terms" rows={2} maxLength={600} placeholder="Optional" /></label>
+    </div>
+    {actions("Save quotation")}
+  </form>;
+}
+
+function QuoteDocument({quote}: {quote: Quote}) {
+  const machine = findMachine(quote.machine);
+  const catalogPrices = quote.catalogPrices;
+  return <article className="quote-document">
+    <div className="quote-head"><Brand /><span>{quoteNumber(quote.id)}</span></div>
+    <h2>{catalogPrices ? "All-machine quotation" : "Machine quotation"}</h2>
+    <div className="quote-party"><div><small>Prepared for</small><strong>{quote.customer}</strong><span>+91 {quote.phone}</span>{quote.location && <span>{quote.location}</span>}</div>
+      <div><small>Date issued</small><strong>{showDate(quote.created)}</strong></div></div>
+    {catalogPrices ? <>
+      <p className="quote-catalog-note">Fully automatic · SS 304 stainless steel · Prices include GST</p>
+      <table className="quote-catalog-table"><thead><tr><th>Machine model</th><th>Price per machine</th></tr></thead>
+        <tbody>{machines.filter(model => Object.hasOwn(catalogPrices, model.id)).map(model => <tr key={model.id}>
+          <td><div className="quote-catalog-model"><img src={model.photo} alt="" width={48} height={48} />
+            <div><strong>{model.name}</strong><small>{model.motor} single-phase · {model.output} glasses/hour (200 ml)</small></div></div></td>
+          <td><strong>{rupees(catalogPrices[model.id])}</strong></td>
+        </tr>)}</tbody></table>
+    </> : <>{machine && <div className="quote-machine"><img src={machine.photo} alt={machine.name} /><div><h3>{machine.name}</h3>
+      <p>Fully automatic · SS 304 stainless steel<br />{machine.motor} single-phase motor</p>
+      <p>{machine.output} glasses/hour (200 ml)<br />{machine.yield} ml/kg, depending on cane quality</p></div></div>}
+    <div className="quote-amounts"><span>Quantity <strong>{quote.quantity}</strong></span><span>Unit price <strong>{rupees(quote.unitPrice)}</strong></span>
+      <span className="quote-grand">Total · GST included <strong>{rupees(quote.unitPrice * quote.quantity)}</strong></span>
+    </div></>}
+    {quote.terms && <div className="quote-terms"><strong>Terms and delivery notes</strong><p>{quote.terms}</p></div>}
+    <div className="quote-footer"><strong>Hari Hara Sugarcane Machinery</strong><span>{businessPhones}</span><span>{factoryAddress}</span></div>
+  </article>;
+}
