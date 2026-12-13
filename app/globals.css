@@ -115,7 +115,7 @@ select {
 .search { position: relative; flex: 1; min-width: 0; }
 .search svg { position: absolute; left: 11px; top: 13px; color: #607469; pointer-events: none; }
 .search input { padding-left: 36px; font-size: .875rem; }
-.table-wrap { overflow-x: auto; border-radius: 0 0 var(--radius) var(--radius); }
+.table-wrap { position:relative; overflow-x: auto; border-radius: 0 0 var(--radius) var(--radius); }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .875rem; }
 th { padding: 11px 10px; font-size: .8125rem; color: #455d50; background: #f3f6f2; white-space: nowrap; }
 td { padding: 12px 10px; border-top: 1px solid #edf0ec; vertical-align: middle; overflow-wrap: anywhere; }
@@ -319,3 +319,24 @@ td:not(:first-child) { white-space: nowrap; }
   .channel-grid { grid-template-columns: 1fr; }
 }
 .channel-card dd small { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; white-space: nowrap; }
+
+.capture-tools { display:flex; gap:8px; flex-shrink:0; }
+.capture { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; overflow-wrap:anywhere; }
+.capture label { display:grid; gap:6px; min-width:0; font-weight:600; }
+.capture input, .capture textarea, .capture select { font-weight:400; font-size:1rem; }
+.capture fieldset { min-width:0; border:1px solid var(--edge); border-radius:12px; padding:14px; }
+.capture legend { font-weight:700; padding-inline:6px; }
+.capture summary, .capture-more summary { cursor:pointer; font-weight:600; color:#226348; padding-block:9px; }
+.capture-more .form-grid { margin-top:10px; }
+.capture fieldset > p, .capture fieldset > button { margin-top:12px; }
+.capture-warning { color:#a22e20; }
+.capture-actions { position:sticky; bottom:0; background:white; }
+@media (max-width:760px) {
+  .title-row { flex-direction:column; }
+  .capture-tools { width:100%; }
+  .capture-tools button { flex:1; padding-inline:6px; }
+  .sidebar nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .shell, .main-content, .lead-grid, .form-grid label, .form-grid details { min-width:0; }
+  .capture fieldset { padding:10px; }
+  .capture-actions .button { padding-inline:10px; }
+}

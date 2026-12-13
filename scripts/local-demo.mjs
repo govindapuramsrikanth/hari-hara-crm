@@ -40,4 +40,4 @@ function wrangler(...args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 wrangler("d1", "migrations", "apply", "DB");
-wrangler("dev", "--ip", "127.0.0.1", "--port", "8787", "--inspector-port", "0");
+wrangler("dev", "--ip", "127.0.0.1", "--port", process.env.DEMO_PORT || "8787", "--inspector-port", "0");

@@ -37,13 +37,24 @@ export function MarketDashboard({data, today, crmReady}: {data: Workspace; today
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
 
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    marketRequest().then(result => {
+      if (active) {setMarket(result); setLoadError("");}
+    }).catch((error: Error) => {
+      if (active) setLoadError(error.message);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {active = false;};
+  }, [attempt]);
+
   function load() {
     setLoading(true);
-    marketRequest().then(result => {setMarket(result); setLoadError("");})
-      .catch((error: Error) => setLoadError(error.message))
-      .finally(() => setLoading(false));
+    setAttempt(previous => previous + 1);
   }
-  useEffect(load, []);
+
 
   const end = afterDays(week, 6);
   const savedWeek = (id: string) => market.weeks.find(item => item.profileId === id && item.week === week);

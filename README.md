@@ -28,6 +28,32 @@ through a tunnel or deploy the demo entry. The standard hosted worker still
 requires ChatGPT Sites authentication. No hosted database or credentials are
 needed for the demo.
 
+## Capture enquiries
+
+Choose **Quick Add** and enter a name, an Indian mobile number and a source.
+Open **More details** for city, preferred language, machine and notes.
+Justdial is the default source for quick entry and pasted enquiries.
+
+In **Import leads**, paste labelled enquiries or upload the
+[fictional sample CSV](public/sample-leads.csv). For example:
+
+```text
+Name: Demo Asha
+Mobile: +91 90000 00001
+City: Hyderabad
+Requirement: Machine demo
+```
+
+Check the editable preview before saving. Use UTF-8 CSV with name, phone
+and source. Optional columns are city, language, product and notes.
+Unmatched products appear in notes. Keep batches within 200 rows and 500 KB.
+Rows save individually. Review the counts and retry failed rows after
+refreshing. Existing numbers are skipped and can be opened for editing.
+This is manual capture. No marketplace connection or messages are initiated.
+
+Run parser tests with `node --experimental-strip-types --test tests/capture.test.mjs`.
+If port 8787 is busy, set `$env:DEMO_PORT='8788'` before starting the demo.
+
 ## Vinext starter reference
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.

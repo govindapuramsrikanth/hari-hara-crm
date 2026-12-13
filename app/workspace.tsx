@@ -5,6 +5,7 @@ import {
   ChartNoAxesCombined, CalendarClock, Check, ChevronRight, ClipboardList, Clock3,
   FileText, LockKeyhole, MessageSquareText, Pencil, Plus, Search, Sprout, UserRound, UsersRound, X,
 } from "lucide-react";
+import { LeadImport } from "./lead-import";
 import { machines } from "./catalog";
 import { MarketDashboard } from "./market-dashboard";
 import {
@@ -15,7 +16,7 @@ import {
 
 type View = "Leads" | "Follow-ups" | "Quotations" | "Market & Social";
 type Modal =
-  | { type: "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
+  | { type: "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
   | { type: "schedule"; lead: Lead; quoteId?: string; scheduled?: ScheduledFollowup }
   | { type: "scheduled"; lead: Lead; scheduled: ScheduledFollowup }
   | { type: "preview"; quote: Quote; scheduled?: ScheduledFollowup };
@@ -89,12 +90,24 @@ export function Crm() {
     return result;
   }
 
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    request<Workspace>().then(result => {
+      if (active) {setData(result); setLoadError("");}
+    }).catch((error: Error) => {
+      if (active) setLoadError(error.message);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {active = false;};
+  }, [attempt]);
+
   function load() {
     setLoading(true);
-    refresh().catch((error: Error) => setLoadError(error.message)).finally(() => setLoading(false));
+    setAttempt(previous => previous + 1);
   }
 
-  useEffect(load, []);
   useEffect(() => {
     const tick = () => setClock(new Date());
     const timer = window.setInterval(tick, 15_000);
@@ -167,7 +180,10 @@ export function Crm() {
         <main className="main-content">
           <div className="title-row">
             <div><h1>{pageCopy.title}</h1><p>{pageCopy.subtitle}</p></div>
-            <button className="button primary" onClick={addLead}><Plus size={18} aria-hidden /> Add lead</button>
+            <div className="capture-tools">
+              <button className="button primary" onClick={addLead}><Plus size={18} aria-hidden /> Quick Add</button>
+              <button className="button secondary" onClick={()=>setModal({type:"import"})}>Import leads</button>
+            </div>
           </div>
           {view !== "Market & Social" && <div className="metrics">
             {counters.map(({label, number, icon: Icon, tone, detail, action}) => <button type="button" className="metric panel" key={label} onClick={action}>
@@ -206,8 +222,7 @@ export function Crm() {
                   {!visibleLeads.length && (data.leads.length ?
                     <Empty icon={<Search size={23} />} title="No matching leads" copy="Try another search or clear your filters."
                       action={<button className="button secondary small" onClick={() => {setSearch(""); setFilter("all");}}>Clear filters</button>} /> :
-                    <Empty icon={<UsersRound size={24} />} title="No leads yet" copy="Add an inquiry to start your customer list."
-                      action={<button className="button secondary small" onClick={addLead}><Plus size={16} /> Add first lead</button>} />)}
+                    <Empty icon={<UsersRound size={24} />} title="No leads yet" copy="Use Quick Add or import enquiries to start your customer list." />)}
                 </div>
               )}
             </section>
@@ -267,7 +282,7 @@ export function Crm() {
     </div>
 
     {modal && <CrmDialog key={modal.type + (modal.type === "preview" ? modal.quote.id : modal.lead?.id ?? "")}
-      modal={modal} data={data} close={() => setModal(null)} navigate={setModal}
+      modal={modal} data={data} refresh={refresh} close={() => setModal(null)} navigate={setModal}
       saved={async (message, result, action) => {
         let latest: Workspace;
         try {
@@ -293,11 +308,11 @@ export function Crm() {
 }
 
 type DialogProps = {
-  modal: Modal; data: Workspace; close: () => void; navigate: (modal: Modal) => void;
+  modal: Modal; data: Workspace; refresh: () => Promise<Workspace>; close: () => void; navigate: (modal: Modal) => void;
   saved: (message: string, result: {id: string; scheduleId?: string}, action: string) => Promise<void>;
 };
 
-function CrmDialog({modal, data, close, navigate, saved}: DialogProps) {
+function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const lastQuoteRequest = useRef<{ values: string; id: string }>(null);
   const [busy, setBusy] = useState(false);
@@ -308,7 +323,7 @@ function CrmDialog({modal, data, close, navigate, saved}: DialogProps) {
   const leadScheduled = data.scheduled.filter(entry => entry.leadId === lead?.id && entry.status === "scheduled");
   const quoteLead = modal.type === "preview" ? data.leads.find(item => item.id === modal.quote.leadId) : undefined;
   const title = {
-    lead: lead ? "Edit customer details" : "Add lead",
+    import: "Import leads", lead: lead ? "Edit customer details" : "Quick Add",
     details: "Customer details", followup: "Log follow-up", draft: "Customer reply draft",
     quote: "New quotation", preview: "Quotation preview", schedule: "Schedule follow-up", scheduled: "Scheduled quotation follow-up",
   }[modal.type];
@@ -335,7 +350,10 @@ function CrmDialog({modal, data, close, navigate, saved}: DialogProps) {
     } catch (failure) {
       const result = failure as Error & { existingId?: string };
       setError(result.message);
-      setDuplicate(data.leads.find(item => item.id === result.existingId));
+      if (result.existingId) {
+        const latest = await refresh().catch(()=>data);
+        setDuplicate(latest.leads.find(item => item.id === result.existingId));
+      }
     } finally {
       setBusy(false);
     }
@@ -357,6 +375,8 @@ function CrmDialog({modal, data, close, navigate, saved}: DialogProps) {
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
     }}>
     <div className="dialog-heading"><h2 id="dialog-title">{title}</h2><button className="icon-button" aria-label="Close dialog" disabled={busy} onClick={close}><X size={21} /></button></div>
+    {modal.type === "import" && <LeadImport leads={data.leads} open={item=>navigate({type:"details",lead:item})}
+      create={row=>request("POST",{action:"lead",...row})} refresh={refresh} busy={busy} setBusy={setBusy} close={close}/>}
     {modal.type === "lead" && <form onSubmit={event => {
       event.preventDefault();
       submit("lead", Object.fromEntries(new FormData(event.currentTarget)), lead ? "Customer details updated." : "Lead saved.");
@@ -364,13 +384,18 @@ function CrmDialog({modal, data, close, navigate, saved}: DialogProps) {
       <div className="dialog-body form-grid">
         <label>Customer name<input name="name" autoComplete="off" required maxLength={100} defaultValue={lead?.name} placeholder="Name in Telugu or English" autoFocus /></label>
         <label>Mobile number<input name="phone" type="tel" required maxLength={32} defaultValue={lead?.phone} placeholder="10-digit Indian mobile" /></label>
-        <label>Location<input name="location" maxLength={160} defaultValue={lead?.location} placeholder="Village, city or district" /></label>
         <label>Lead source<select name="source" defaultValue={lead?.source ?? "Justdial"}>{sources.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label>Preferred language<select name="language" defaultValue={lead?.language ?? "Telugu"}>{languages.map(value => <option key={value}>{value}</option>)}</select></label>
+        <details className="span-full capture-more" open={Boolean(lead)}>
+          <summary>More details · City, language, machine & notes</summary>
+          <div className="form-grid">
+        <label>Location<input name="location" maxLength={160} defaultValue={lead?.location} placeholder="Village, city or district" /></label>
+        <label>Preferred language<select name="language" defaultValue={lead?.language ?? "English"}>{languages.map(value => <option key={value}>{value}</option>)}</select></label>
         <label>Machine interest<select name="interest" defaultValue={lead?.interest ?? ""}><option value="">Undecided</option>{machineOptions}</select></label>
         <label>Post, video or campaign<input name="campaign" maxLength={120} defaultValue={lead?.campaign ?? ""} placeholder="Optional, e.g. 1 HP Telugu demo" /></label>
         <label>Source link<input name="contentUrl" type="url" maxLength={500} defaultValue={lead?.contentUrl ?? ""} placeholder="Optional HTTPS link" /></label>
-        <label className="span-full">Customer notes<textarea name="notes" rows={3} maxLength={1500} defaultValue={lead?.notes} placeholder="Requirements, budget or conversation notes" /></label>
+        <label className="span-full">Customer notes<textarea name="notes" rows={3} maxLength={1500} defaultValue={lead?.notes} placeholder="Requirements, buyer type, budget or conversation notes" /></label>
+          </div>
+        </details>
       </div>
       {actions(lead ? "Save changes" : "Save lead")}
     </form>}

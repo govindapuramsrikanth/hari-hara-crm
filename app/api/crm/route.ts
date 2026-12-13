@@ -1,3 +1,4 @@
+import { normalizePhone } from "../../capture";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { getChatGPTUser } from "../../chatgpt-auth";
@@ -14,7 +15,7 @@ const price = z.number().int().min(1).max(10_000_000);
 const uuid = z.string().uuid();
 const leadFields = {
   name: clean(100).min(1, "Enter the customer name."),
-  phone: clean(32).transform(value => value.replace(/[\s()-]/g, "").replace(/^(?:\+91|91|0)(?=[6-9]\d{9}$)/, ""))
+  phone: clean(32).transform(normalizePhone)
     .pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a valid Indian mobile number.")),
   source: z.enum(sources), location: clean(160), language: z.enum(languages),
   interest: z.union([z.literal(""), machineId]), notes: clean(1500),
@@ -84,6 +85,10 @@ export async function POST(request: Request) {
     raw = JSON.parse(body);
   } catch {
     return reply({ error: "Enter valid form values." }, 400);
+  }
+  // Only new enquiries can omit details. Partial edits must not erase existing fields.
+  if (raw && typeof raw === "object" && "action" in raw && raw.action === "lead" && !("id" in raw)) {
+    raw = {location: "", language: "English", interest: "", notes: "", ...raw};
   }
   const parsed = write.safeParse(raw);
   if (!parsed.success) return reply({ error: parsed.error.issues[0].message }, 400);
