@@ -360,7 +360,32 @@ td .contact-actions { margin-top:8px; min-width:255px; }
 @media(max-width:760px) {
   .day-section article { display:grid; grid-template-columns:minmax(0,1fr); padding:13px; }
   .contact-actions :is(a,button) { flex:auto; min-height:44px; padding:6px; }
-  .sidebar nav button:last-child { grid-column:1/-1; }
+
   .daily { grid-template-columns:minmax(0,1fr); }
   .form-actions > div { flex-wrap:wrap; }
+}
+
+.pipeline { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); align-items:start; gap:14px; }
+.lane h2 { display:flex; justify-content:space-between; align-items:center; font-size:1.08rem; padding:14px; }
+.lane .status { font-size:.9rem; }
+.status-contacted { background:#e2edf9; color:#244974; }
+.status-quoted { background:#fbefda; color:#765018; }
+.lane article,.lane > p { border-top:1px solid var(--edge); padding:14px; overflow-wrap:anywhere; }
+.lane small,.lane > p,.source-table small { display:block; color:var(--muted); font-size:.84rem; }
+.lane article { display:grid; gap:6px; justify-items:start; }
+.lane article .button { margin-top:6px; }
+.report-period { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
+.report-period label { display:flex; align-items:center; gap:8px; font-size:.875rem; flex-wrap:wrap; }
+.report-period input { width:auto; }
+.source-table :is(td,th):not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; }
+.source-table tbody th { background:white; font-weight:600; }
+.source-table th:first-child { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.source-table tfoot :is(td,th) { background:#edf6ee; font-weight:700; }
+@media(max-width:760px) {
+  .pipeline { grid-template-columns:minmax(0,1fr); }
+  .lane article .button { min-height:42px; }
+  .source-panel .panel-heading { align-items:start; }
+  .source-table :is(th,td) { font-size:.78rem; padding:12px 4px; white-space:normal; }
+  .source-table :is(th,td):first-child { padding-left:8px; }
+  .source-table :is(th,td):last-child { padding-right:8px; }
 }

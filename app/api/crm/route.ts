@@ -50,7 +50,7 @@ export async function GET() {
   if (!db) return reply({ error: "The CRM database is unavailable." }, 503);
   try {
     const [leads, quotes, activity, scheduled] = await db.batch<Record<string, unknown>>([
-      db.prepare(`SELECT id, name, phone, source, location, language, interest, notes, stage, due, due_time AS dueTime, next_action AS nextAction,
+      db.prepare(`SELECT id, name, phone, source, location, language, interest, notes, stage, lost_reason AS lostReason, quote_sent_at AS quoteSentAt, due, due_time AS dueTime, next_action AS nextAction,
         first_reply AS firstReply, campaign, content_url AS contentUrl, created, updated, revision
         FROM leads WHERE owner = ? ORDER BY updated DESC`).bind(user.userId),
       db.prepare(`SELECT id, lead_id AS leadId, customer, phone, location, machine, quantity,
@@ -189,10 +189,10 @@ export async function POST(request: Request) {
       if (input.status === "sent") {
         const callback = afterDays(indiaDay(new Date(now)), 2);
         changes.push(db.prepare(`UPDATE leads SET first_reply = COALESCE(first_reply, ?),
-          stage = CASE WHEN stage = 'new' THEN 'waiting' ELSE stage END,
+          stage = 'quoted', quote_sent_at = ?,
           due = CASE WHEN first_reply IS NULL THEN COALESCE(due, ?) ELSE due END, updated = ?, revision = ?
           WHERE owner = ? AND id = ? AND EXISTS (${done})`)
-          .bind(now, callback, now, revision, owner, input.id, owner, input.id, input.scheduleId, revision));
+          .bind(now, now, callback, now, revision, owner, input.id, owner, input.id, input.scheduleId, revision));
       }
       changes.push(db.prepare(`INSERT INTO activity (id, owner, lead_id, kind, note, created)
         SELECT ?, owner, lead_id, ?, 'Quotation HH-' || upper(substr(quote_id, 1, 8)), ?
@@ -211,7 +211,7 @@ export async function POST(request: Request) {
       due = afterDays(indiaDay(new Date(now)), 2);
       kind = "WhatsApp · First reply recorded";
       note = "";
-      update = db.prepare(`UPDATE leads SET first_reply = ?, stage = CASE WHEN stage = 'new' THEN 'waiting' ELSE stage END,
+      update = db.prepare(`UPDATE leads SET first_reply = ?, stage = CASE WHEN stage = 'new' THEN 'contacted' ELSE stage END,
         due = COALESCE(due, ?), updated = ?, revision = ?
         WHERE owner = ? AND id = ? AND revision = ? AND first_reply IS NULL AND stage NOT IN ('stop', 'lost', 'won')`)
         .bind(now, due, now, revision, owner, input.id, input.revision);
@@ -225,9 +225,11 @@ export async function POST(request: Request) {
       if (!closed(stage) && input.dueTime && !due) return reply({error:"Choose a date for the time."},400);
       kind = input.channel + " · " + stages[stage];
       note = [stage === "lost" ? input.reason : "", input.note, due ? "Next: " + input.nextAction + (input.dueTime ? " at " + input.dueTime + " IST" : "") : ""].filter(Boolean).join(" · ");
-      update = db.prepare(`UPDATE leads SET stage = ?, due = ?, due_time = ?, next_action = ?, updated = ?, revision = ?
+      update = db.prepare(`UPDATE leads SET stage = ?, lost_reason = ?,
+          quote_sent_at = CASE WHEN ? = 'quoted' THEN ? ELSE quote_sent_at END,
+          due = ?, due_time = ?, next_action = ?, updated = ?, revision = ?
         WHERE owner = ? AND id = ? AND revision = ?`)
-        .bind(stage, due, due ? input.dueTime || null : null, due ? input.nextAction : null, now, revision, owner, input.id, input.revision);
+        .bind(stage, stage === "lost" ? input.reason : null, stage, now, due, due ? input.dueTime || null : null, due ? input.nextAction : null, now, revision, owner, input.id, input.revision);
     }
     // The new revision ties the activity to the successful update within one atomic batch.
     const changes = [update,

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Camera, ChartNoAxesCombined, CirclePlay, Link2, MapPin, Plus, X } from "lucide-react";
-import { afterDays, indiaDay, rupees, showDate, type Workspace } from "./crm-model";
+import { SourceResults } from "./sales";
+import { afterDays, rupees, showDate, type Workspace } from "./crm-model";
 import {
   insightMetrics, monday, ownProfile, profileLinks, publicMetrics,
   type MarketData, type MarketProfile, type MarketWeek,
@@ -154,49 +155,6 @@ export function MarketDashboard({data, today, crmReady}: {data: Workspace; today
       setEditor(null);
     }} />}
   </div>;
-}
-
-function SourceResults({data, week, end, ready}: {data: Workspace; week: string; end: string; ready: boolean}) {
-  type Totals = {name: string; source?: string; url?: string; leads: number; quoted: number; won: number};
-  const sourceRows = new Map<string, Totals>();
-  const campaignRows = new Map<string, Totals>();
-  const quoted = new Set(data.quotes.map(quote => quote.leadId));
-  for (const lead of data.leads) {
-    const day = indiaDay(new Date(lead.created));
-    if (day < week || day > end) continue;
-    const source = sourceRows.get(lead.source) ?? {name: lead.source, leads: 0, quoted: 0, won: 0};
-    source.leads++;
-    if (quoted.has(lead.id)) source.quoted++;
-    if (lead.stage === "won") source.won++;
-    sourceRows.set(lead.source, source);
-    if (!lead.campaign && !lead.contentUrl) continue;
-
-    const campaign = lead.campaign || "Source post";
-    const key = JSON.stringify([lead.source, campaign.toLowerCase(), lead.campaign ? "" : lead.contentUrl]);
-    const content = campaignRows.get(key) ?? {name: campaign, source: lead.source, leads: 0, quoted: 0, won: 0};
-    content.url ||= lead.contentUrl || undefined;
-    content.leads++;
-    if (quoted.has(lead.id)) content.quoted++;
-    if (lead.stage === "won") content.won++;
-    campaignRows.set(key, content);
-  }
-  const sort = (list: Map<string, Totals>) => Array.from(list.values()).sort((a, b) => b.won - a.won || b.leads - a.leads || a.name.localeCompare(b.name));
-  const rows = (items: Totals[]) => items.map((row, index) => <tr key={JSON.stringify([row.source, row.name, row.url, index])}>
-    <td>{row.url ? <a href={row.url} target="_blank" rel="noreferrer">{row.name}</a> : row.name}{row.source && <small className="compare-location">{row.source}</small>}</td>
-    <td>{row.leads}</td><td>{row.quoted}</td><td>{row.won}</td>
-  </tr>);
-
-  return <section className="panel">
-    <div className="panel-heading"><div><h2>Inquiries and sales by source</h2>
-      <p>Leads added this week and their quotation and sale outcomes to date.</p></div></div>
-    {ready && (sourceRows.size ? <>
-      <div className="table-wrap"><table><thead><tr><th>Source</th><th>Inquiries</th><th>With a quotation</th><th>Won</th></tr></thead>
-        <tbody>{rows(sort(sourceRows))}</tbody></table></div>
-      {campaignRows.size > 0 && <><h3 className="market-subheading">Posts, videos and campaigns</h3>
-        <div className="table-wrap"><table><thead><tr><th>Content</th><th>Inquiries</th><th>With a quotation</th><th>Won</th></tr></thead>
-          <tbody>{rows(sort(campaignRows))}</tbody></table></div></>}
-    </> : <p className="loading">No CRM leads were added during this week.</p>)}
-  </section>;
 }
 
 function MarketEditor({editor, close, save}: {editor: Editor; close: () => void; save: (data: object) => Promise<void>}) {

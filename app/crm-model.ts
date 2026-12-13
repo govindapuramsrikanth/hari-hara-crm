@@ -1,19 +1,21 @@
 export const stages = {
   new: "New",
+  contacted: "Contacted",
   waiting: "Awaiting callback",
   interested: "Interested",
   revisit: "Call later",
   demo: "Demo booked",
+  quoted: "Quote Sent",
   won: "Won",
   lost: "Lost",
   stop: "Do not contact",
 } as const;
 
 export type Stage = keyof typeof stages;
-export const outcomes = ["waiting", "interested", "revisit", "demo", "won", "lost", "stop"] as const;
+export const outcomes = ["contacted", "interested", "demo", "quoted", "won", "lost", "waiting", "revisit", "stop"] as const;
 export const sources = ["Justdial", "WhatsApp", "Website", "Google Business", "Phone", "Referral", "YouTube", "Instagram", "Other"] as const;
 export const languages = ["Telugu", "English", "Hindi", "Other"] as const;
-export const reasons = ["Budget", "Chose another machine", "Purchase postponed", "No response", "Other"] as const;
+export const reasons = ["Budget", "Bought elsewhere", "No response", "Timing", "Other"] as const;
 
 export const closed = (stage: Stage) => stage === "lost" || stage === "won" || stage === "stop";
 export const rupees = (value: number) => new Intl.NumberFormat("en-IN", {
@@ -55,6 +57,7 @@ export type Lead = {
   id: string; name: string; phone: string; source: string; location: string;
   campaign: string | null; contentUrl: string | null;
   language: string; interest: string; notes: string; stage: Stage; due: string | null;
+  lostReason: string | null; quoteSentAt: string | null;
   nextAction: string | null; dueTime: string | null;
   firstReply: string | null; created: string; updated: string; revision: string;
 };
@@ -116,4 +119,61 @@ export function dailyQueue(data: Workspace, now: Date) {
     const age = days ? days+" day"+(days===1?"":"s")+" old" : "Added today";
     return [{lead,group,age,untouched,tasks,sortKey:group==="Untouched"?lead.created:next.at}];
   }).sort((a,b)=>buckets.indexOf(a.group)-buckets.indexOf(b.group) || a.sortKey.localeCompare(b.sortKey));
+}
+
+export const pipelineStages = ["new","contacted","interested","demo","quoted","won","lost","stop"] as const;
+export function pipelineStage(stage: Stage) {
+  // Preserve legacy callback statuses on the lead and in the timeline.
+  return stage === "waiting" || stage === "revisit" ? "contacted" : stage;
+}
+export function groupPipeline(leads: Lead[]) {
+  return pipelineStages.map(stage=>({
+    stage, leads:leads.filter(lead=>pipelineStage(lead.stage)===stage)
+  }));
+}
+export function lossLabel(lead: Lead, activity: Activity[]) {
+  if (lead.lostReason) return lead.lostReason;
+  const legacy = activity.find(a=>a.leadId===lead.id && a.kind==="Lost");
+  return legacy?.note.split(" · ")[0] || "Reason not recorded";
+}
+export type SourceTotal = {
+  name:string; source?:string; url?:string; leads:number; quoted:number; won:number;
+};
+export function winRate(row: SourceTotal) {
+  return row.leads ? row.won / row.leads : 0;
+}
+export function sourcePerformance(data: Workspace, start?: string, end?: string) {
+  const empty = (name:string):SourceTotal=>({name,leads:0,quoted:0,won:0});
+  const total = empty("All sources");
+  const bySource = new Map<string,SourceTotal>();
+  const campaigns = new Map<string,SourceTotal>();
+  const quoted = new Set(data.quotes.map(q=>q.leadId));
+  const seen = new Set<string>();
+  for (const lead of data.leads) {
+    if (seen.has(lead.id)) continue;
+    const day = indiaDay(new Date(lead.created));
+    if ((start && day<start) || (end && day>end)) continue;
+    seen.add(lead.id);
+    const source = lead.source || "Unknown";
+    const row = bySource.get(source) ?? empty(source);
+    bySource.set(source,row);
+    const targets = [total,row];
+    if (lead.campaign || lead.contentUrl) {
+      const name = lead.campaign || "Source post";
+      const key = JSON.stringify([source,name.toLowerCase(),lead.campaign ? "" : lead.contentUrl]);
+      const item = campaigns.get(key) ?? empty(name);
+      item.source = source;
+      item.url ||= lead.contentUrl || undefined;
+      campaigns.set(key,item);
+      targets.push(item);
+    }
+    for (const target of targets) {
+      target.leads++;
+      if (quoted.has(lead.id) || lead.quoteSentAt || lead.stage==="quoted") target.quoted++;
+      if (lead.stage==="won") target.won++;
+    }
+  }
+  const sorted = (rows: Map<string,SourceTotal>)=>Array.from(rows.values()).sort((a,b)=>
+    b.won-a.won || b.leads-a.leads || a.name.localeCompare(b.name));
+  return {total, sources:sorted(bySource), campaigns:sorted(campaigns)};
 }

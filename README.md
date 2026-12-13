@@ -74,6 +74,25 @@ applies migration 0003 on startup, adding nullable time and action columns.
 
 Run all regression tests with `node --experimental-strip-types --test tests/*.test.mjs`.
 
+## Pipeline and source reporting
+
+Open **Pipeline** to update a buyer's outcome. Awaiting callback and Call
+later are grouped under Contacted with the original labels preserved.
+Demo booked and Do not contact have their own groups. Lost requires a
+reason and accepts an optional note. The timeline retains prior outcomes.
+
+Saving a quotation counts the lead as quoted. To record sending it, choose
+Quote Sent after sharing it or confirm the approved scheduled quotation
+was sent. The CRM stores staff confirmation, with no delivery tracking.
+
+**Reports** shows all enquiries by default. Choose a week to see buyers
+added Monday through Sunday in India time and their current outcomes.
+Each lead counts once per metric, even with multiple quotations. Win rate
+is current wins divided by enquiries, with zero for an empty period.
+Source spend is unavailable, so the report does not estimate financial ROI.
+The local demo applies migration 0004 for the loss reason and quote send
+timestamp. It preserves earlier quotes, activities and market data.
+
 ## Vinext starter reference
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.

@@ -2,20 +2,20 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  ChartNoAxesCombined, CalendarClock, Check, ChevronRight, ClipboardList, Clock3,
+  ChartNoAxesCombined, Columns3, CalendarClock, Check, ChevronRight, ClipboardList, Clock3,
   FileText, LockKeyhole, MessageSquareText, Pencil, Plus, Search, Sprout, Phone, UsersRound, X,
 } from "lucide-react";
 import { normalizePhone } from "./capture";
 import { LeadImport } from "./lead-import";
 import { machines } from "./catalog";
-import { MarketDashboard } from "./market-dashboard";
+import { Pipeline, Reports } from "./sales";
 import {
-  buckets, dailyQueue, callbackAt, callbackLabel, timing, afterDays, businessPhones, closed, factoryAddress, indiaDay, languages, outcomes, quoteNumber,
+  lossLabel, buckets, dailyQueue, callbackAt, callbackLabel, timing, afterDays, businessPhones, closed, factoryAddress, indiaDay, languages, outcomes, quoteNumber,
   reasons, rupees, scheduleParts, showDate, showSchedule, sources, stages,
   type Lead, type Quote, type ScheduledFollowup, type Stage, type Workspace,
 } from "./crm-model";
 
-type View = "Today" | "Leads" | "Follow-ups" | "Quotations" | "Market & Social";
+type View = "Today" | "Leads" | "Follow-ups" | "Quotations" | "Pipeline" | "Reports";
 type Modal =
   | { type: "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
   | { type: "schedule"; lead: Lead; quoteId?: string; scheduled?: ScheduledFollowup }
@@ -24,7 +24,7 @@ type Modal =
 
 const navigation = [
   {name:"Today", icon:Clock3}, {name: "Leads", icon: UsersRound}, {name: "Follow-ups", icon: CalendarClock},
-  {name: "Quotations", icon: FileText}, {name: "Market & Social", icon: ChartNoAxesCombined},
+  {name:"Pipeline",icon:Columns3}, {name: "Quotations", icon: FileText}, {name: "Reports", icon: ChartNoAxesCombined},
 ] as const;
 const emptyWorkspace: Workspace = {leads: [], quotes: [], activity: [], scheduled: []};
 const findMachine = (id?: string) => machines.find(machine => machine.id === id);
@@ -156,7 +156,8 @@ export function Crm() {
     Leads: {title: "Lead inbox", subtitle: "Manage sugarcane machine inquiries from first contact to sale."},
     "Follow-ups": {title: "Follow-up worklist", subtitle: "See which quotes are due to send and track upcoming calls."},
     Quotations: {title: "Quotations", subtitle: "Review full-catalog and individual machine quotations."},
-    "Market & Social": {title: "Market & Social", subtitle: "Compare public visibility and see which channels bring machine inquiries."},
+    Pipeline: {title:"Sales pipeline", subtitle:"Open a buyer or record an outcome. Awaiting callback and Call later appear under Contacted."},
+    Reports: {title:"Lead Source Performance", subtitle:"Compare current outcomes by the date each enquiry arrived, in India time."},
   }[view];
 
   return <>
@@ -188,7 +189,9 @@ export function Crm() {
           {notice && <p className="notice success" role="status"><Check size={17} aria-hidden />{notice}<button className="icon-button" aria-label="Dismiss status" onClick={() => setNotice("")}><X size={16} /></button></p>}
           {loadError && <p className="notice error" role="alert">{loadError}<button className="button secondary small" onClick={load}>Retry</button></p>}
 
-          {view === "Market & Social" && <MarketDashboard data={data} today={today} crmReady={!loading && !loadError} />}
+          {(view === "Pipeline" || view === "Reports") && (loading ? <p className="loading">Loading sales data…</p> :
+            !loadError && (view==="Pipeline" ? <Pipeline data={data} open={openLead} update={lead=>setModal({type:"followup",lead})}/> :
+              <Reports data={data} today={today}/>))}
 
           {view === "Today" && (loading ? <p className="loading">Loading today’s work…</p> : !loadError &&
             <div className="daily">
@@ -416,6 +419,8 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
     {modal.type === "details" && lead && <div className="dialog-body">
       <div className="profile"><span className="avatar">{initials(lead.name)}</span><div><h3>{lead.name}</h3><p>+91 {lead.phone}</p></div><Status stage={lead.stage} /></div>
       <dl className="facts">
+        {lead.stage==="lost" && <div><dt>Lost reason</dt><dd>{lossLabel(lead,data.activity)}</dd></div>}
+        {lead.quoteSentAt && <div><dt>Quote sent · recorded</dt><dd>{showSchedule(lead.quoteSentAt)}</dd></div>}
         <div><dt>Location</dt><dd>{lead.location || "—"}</dd></div>
         <div><dt>Lead source</dt><dd>{lead.source}</dd></div>
         {(lead.campaign || lead.contentUrl) && <div><dt>Post, video or campaign</dt><dd>
@@ -485,7 +490,7 @@ type Save = (values: object) => void;
 
 function FollowupForm({lead, save, actions}: {lead: Lead; save: Save; actions: FormActions}) {
   const [date,setDate] = useState(lead.due && lead.due >= indiaDay() ? lead.due : "");
-  const [stage, setStage] = useState<Exclude<Stage, "new">>(lead.stage === "new" ? "waiting" : lead.stage);
+  const [stage, setStage] = useState<Exclude<Stage, "new">>(lead.stage === "new" ? "contacted" : lead.stage);
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -501,8 +506,9 @@ function FollowupForm({lead, save, actions}: {lead: Lead; save: Save; actions: F
         disabled={closed(stage)} required={stage === "revisit" || stage === "demo"} /></label>
       {!closed(stage) && <label>Time (IST, optional)<input type="time" name="dueTime" disabled={!date} defaultValue={lead.due && callbackAt(lead)>new Date().toISOString() ? lead.dueTime ?? "" : ""}/></label>}
       {!closed(stage) && <small className="span-full">Leave the date and time empty to clear the callback. Date-only tasks stay due until midnight IST.</small>}
-      {stage === "lost" && <label className="span-full">Reason<select name="reason" required defaultValue=""><option value="">Choose a reason</option>{reasons.map(reason => <option key={reason}>{reason}</option>)}</select></label>}
-      <label className="span-full">Outcome notes<textarea name="note" rows={3} maxLength={1500} placeholder="What did the customer say?" /></label>
+      {stage==="quoted" && <p className="span-full form-context">Choose Quote Sent only after sharing a quotation with this buyer. This records your confirmation.</p>}
+      {stage === "lost" && <label className="span-full">Lost reason<select name="reason" required defaultValue={lead.lostReason || ""}><option value="">Choose a reason</option>{reasons.map(reason => <option key={reason}>{reason}</option>)}</select></label>}
+      <label className="span-full">{stage==="lost"?"Loss note (optional)":"Outcome notes"}<textarea name="note" rows={3} maxLength={1500} placeholder="What did the customer say?" /></label>
     </div>
     {actions("Save outcome")}
   </form>;
@@ -657,7 +663,7 @@ function ScheduledDetails({lead, entry, quote, busy, feedback, navigate, approve
     <div className="form-actions">{feedback}<div>
       <button className="button secondary" type="button" disabled={busy} onClick={() => finish("cancelled")}>Cancel follow-up</button>
       <button className="button secondary" type="button" disabled={busy} onClick={() => navigate({type: "schedule", lead, scheduled: entry})}>Reschedule</button>
-      {canSend ? <button className="button primary" type="button" disabled={busy} onClick={() => finish("sent")}>Mark as sent</button> :
+      {canSend ? <button className="button primary" type="button" disabled={busy} onClick={() => finish("sent")}>Confirm quote sent</button> :
         <button className="button primary" type="button" disabled={busy} onClick={approve}><Check size={16} aria-hidden /> Approve follow-up</button>}
     </div></div>
   </>;

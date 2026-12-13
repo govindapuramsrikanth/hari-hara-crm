@@ -13,6 +13,8 @@ export const leads = sqliteTable("leads", {
   interest: text().notNull(),
   notes: text().notNull(),
   stage: text().notNull(),
+  lostReason: text("lost_reason"),
+  quoteSentAt: text("quote_sent_at"),
   due: text(),
   dueTime: text("due_time"),
   nextAction: text("next_action"),
