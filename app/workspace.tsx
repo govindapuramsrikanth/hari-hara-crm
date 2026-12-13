@@ -7,17 +7,21 @@ import {
 } from "lucide-react";
 import { normalizePhone } from "./capture";
 import { LeadImport } from "./lead-import";
+import {QuoteForm,QuoteSettings,QuoteDocument,QuoteTools} from "./quotation";
+import {defaults} from "./quote-defaults";
+import {currency,pending,type Settings} from "./pricing";
+import {quoteTotal as quotationAmount} from "./quote-document";
 import { machines } from "./catalog";
 import { Pipeline, Reports } from "./sales";
 import {
-  lossLabel, buckets, dailyQueue, callbackAt, callbackLabel, timing, afterDays, businessPhones, closed, factoryAddress, indiaDay, languages, outcomes, quoteNumber,
-  reasons, rupees, scheduleParts, showDate, showSchedule, sources, stages,
+  lossLabel, buckets, dailyQueue, callbackAt, callbackLabel, timing, afterDays, closed, indiaDay, languages, outcomes, quoteNumber,
+  reasons, scheduleParts, showDate, showSchedule, sources, stages,
   type Lead, type Quote, type ScheduledFollowup, type Stage, type Workspace,
 } from "./crm-model";
 
 type View = "Today" | "Leads" | "Follow-ups" | "Quotations" | "Pipeline" | "Reports";
 type Modal =
-  | { type: "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
+  | { type: "settings" | "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
   | { type: "schedule"; lead: Lead; quoteId?: string; scheduled?: ScheduledFollowup }
   | { type: "scheduled"; lead: Lead; scheduled: ScheduledFollowup }
   | { type: "preview"; quote: Quote; scheduled?: ScheduledFollowup };
@@ -28,8 +32,8 @@ const navigation = [
 ] as const;
 const emptyWorkspace: Workspace = {leads: [], quotes: [], activity: [], scheduled: []};
 const findMachine = (id?: string) => machines.find(machine => machine.id === id);
-const quotationTitle = (quote: Quote) => quote.catalogPrices ? "All machines" : findMachine(quote.machine)?.name ?? "Machine quotation";
-const quotationAmount = (quote: Quote) => quote.catalogPrices ? "Prices by model" : rupees(quote.quantity * quote.unitPrice);
+const quotationTitle = (quote: Quote) => quote.catalogPrices ? "All machines" : quote.snapshot?.lines[0].name ?? findMachine(quote.machine)?.name ?? "Machine quotation";
+
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase();
 function ContactActions({lead, navigate, scheduled}: {lead:Lead; navigate:(modal:Modal)=>void; scheduled?:ScheduledFollowup}) {
   const phone = normalizePhone(lead.phone || "");
@@ -126,6 +130,7 @@ export function Crm() {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", tick); };
   }, []);
 
+  const settings=data.settings??defaults;
   const today = indiaDay(clock);
   const now = clock.toISOString();
   const worklist = data.leads.filter(lead => lead.due && !closed(lead.stage))
@@ -139,7 +144,7 @@ export function Crm() {
   const visibleLeads = data.leads.filter(lead => {
     const query = search.trim().toLocaleLowerCase();
     const numbers = query.replace(/[\s()+-]/g, "");
-    const matches = [lead.name, lead.location, lead.source, lead.campaign, findMachine(lead.interest)?.name].some(field => field?.toLocaleLowerCase().includes(query))
+    const matches = [lead.name, lead.location, lead.source, lead.campaign, settings.models.find(m=>m.id===lead.interest)?.name].some(field => field?.toLocaleLowerCase().includes(query))
       || (!!numbers && /^[0-9]+$/.test(numbers) && (`91${lead.phone}`).includes(numbers));
     return matches && (filter === "all" || filter === lead.stage);
   });
@@ -255,8 +260,8 @@ export function Crm() {
               </section>
               <section className="panel catalog-card">
                 <div className="panel-heading"><div><h2>Machine catalog</h2><p>Models available for quotations</p></div><span className="metric-icon green"><ClipboardList size={18} /></span></div>
-                <ul className="catalog-list">{machines.map(machine => <li key={machine.id}>
-                  <img alt="" src={machine.photo} width={35} height={35} /><span>{machine.name}</span><strong>{rupees(machine.price)}</strong>
+                <ul className="catalog-list">{settings.models.map(machine => <li key={machine.id}>
+                  <img alt="" src="/machine.svg" width={35} height={35} /><span>{machine.name}</span><strong>{currency(Math.round(machine.price*100))}</strong>
                 </li>)}</ul>
               </section>
             </div>
@@ -284,7 +289,8 @@ export function Crm() {
           </section></div>}
 
           {view === "Quotations" && <section className="panel">
-            <div className="panel-heading"><div><h2>Saved quotations</h2><p>Select a quotation to open the print-ready document.</p></div></div>
+            <div className="panel-heading"><div><h2>Saved quotations</h2><p>Select a quotation to preview, download or print.</p></div>
+              <button className="button secondary small" disabled={loading || !!loadError} onClick={()=>setModal({type:"settings"})}>Quote settings</button></div>
             {loading ? <p className="loading">Loading quotations…</p> : !loadError && (data.quotes.length ?
               <div className="table-wrap"><table><thead><tr><th>Quotation</th><th>Customer</th><th>Model selection</th><th>Pricing</th><th>Date</th><th><span className="sr-only">Action</span></th></tr></thead>
                 <tbody>{data.quotes.map(quote => <tr key={quote.id}>
@@ -339,7 +345,7 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
   const leadScheduled = data.scheduled.filter(entry => entry.leadId === lead?.id && entry.status === "scheduled");
   const quoteLead = modal.type === "preview" ? data.leads.find(item => item.id === modal.quote.leadId) : undefined;
   const title = {
-    import: "Import leads", lead: lead ? "Edit customer details" : "Quick Add",
+    settings:"Quote settings", import: "Import leads", lead: lead ? "Edit customer details" : "Quick Add",
     details: "Customer details", followup: "Log outcome", draft: "Customer reply draft",
     quote: "New quotation", preview: "Quotation preview", schedule: "Schedule follow-up", scheduled: "Scheduled quotation follow-up",
   }[modal.type];
@@ -382,7 +388,8 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
     <div><button className="button secondary" type="button" onClick={close} disabled={busy}>Cancel</button>
       <button className="button primary" type="submit" disabled={busy}>{busy ? "Saving…" : label}</button></div>
   </div>;
-  const machineOptions = machines.map(machine => <option key={machine.id} value={machine.id}>{machine.name}</option>);
+  const settings=data.settings??defaults;
+  const machineOptions = settings.models.map(machine => <option key={machine.id} value={machine.id}>{machine.name}</option>);
 
   return <dialog ref={dialog} className={`dialog ${modal.type === "preview" ? "wide-dialog" : ""}`} aria-labelledby="dialog-title"
     onCancel={event => {event.preventDefault(); if (!busy) close();}} onClick={event => {
@@ -391,7 +398,7 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
     }}>
     <div className="dialog-heading"><h2 id="dialog-title">{title}</h2><button className="icon-button" aria-label="Close dialog" disabled={busy} onClick={close}><X size={21} /></button></div>
-    {modal.type === "import" && <LeadImport leads={data.leads} open={item=>navigate({type:"details",lead:item})}
+    {modal.type === "import" && <LeadImport models={settings.models} leads={data.leads} open={item=>navigate({type:"details",lead:item})}
       create={row=>request("POST",{action:"lead",...row})} refresh={refresh} busy={busy} setBusy={setBusy} close={close}/>}
     {modal.type === "lead" && <form onSubmit={event => {
       event.preventDefault();
@@ -427,7 +434,7 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
           {lead.contentUrl ? <a href={lead.contentUrl} target="_blank" rel="noreferrer">{lead.campaign || "Open source post"}</a> : lead.campaign}
         </dd></div>}
         <div><dt>Preferred language</dt><dd>{lead.language}</dd></div>
-        <div><dt>Machine interest</dt><dd>{findMachine(lead.interest)?.name ?? "Undecided"}</dd></div>
+        <div><dt>Machine interest</dt><dd>{settings.models.find(m=>m.id===lead.interest)?.name ?? "Undecided"}</dd></div>
         <div><dt>Next action</dt><dd>{lead.due ? callbackLabel(lead) : "None scheduled"}</dd></div>
         <div><dt>First reply</dt><dd>{lead.firstReply ? showDate(lead.firstReply) : "Not recorded"}</dd></div>
       </dl>
@@ -462,10 +469,12 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
 
     {modal.type === "followup" && lead && <FollowupForm lead={lead}
       save={values => submit("followup", values, "Follow-up recorded.")} actions={actions} />}
-    {modal.type === "draft" && lead && <DraftForm lead={lead} quotes={leadQuotes}
+    {modal.type === "draft" && lead && <DraftForm settings={settings} lead={lead} quotes={leadQuotes}
       record={() => submit("reply", {}, "First reply recorded. The callback is on the worklist.")} busy={busy} feedback={feedback} />}
-    {modal.type === "quote" && lead && <QuoteForm lead={lead} startWithCatalog={!leadQuotes.some(quote => quote.catalogPrices)}
-      save={(action, values) => submit(action, values, "Quotation saved.")} actions={actions} />}
+    {modal.type === "settings" && <QuoteSettings settings={settings} actions={actions}
+      save={values=>submit("settings",{settings:values,settingsRevision:data.settingsRevision??""},"Quote settings saved.")}/>}
+    {modal.type === "quote" && lead && <QuoteForm lead={lead} settings={settings}
+      save={(action, values) => submit(action, {...values,settingsRevision:data.settingsRevision??""}, "Quotation saved.")} actions={actions} />}
     {modal.type === "schedule" && <ScheduleForm lead={modal.lead} quotes={leadQuotes} selected={modal.quoteId} existing={modal.scheduled}
       save={values => submit("schedule", values, modal.scheduled ? "Follow-up rescheduled." : "Follow-up added to the worklist.")} actions={actions} />}
     {modal.type === "scheduled" && <ScheduledDetails lead={modal.lead} entry={modal.scheduled}
@@ -475,12 +484,13 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
       finish={status => submit("finishSchedule", {scheduleId: modal.scheduled.id, scheduleRevision: modal.scheduled.revision, status},
         status === "sent" ? "Manual send recorded." : "Follow-up cancelled.")} />}
     {modal.type === "preview" && <>
-      <div className="dialog-body quote-preview"><QuoteDocument quote={modal.quote} /></div>
+      <div className="dialog-body quote-preview"><QuoteDocument quote={modal.quote} />
+        <QuoteTools quote={modal.quote} lead={quoteLead} draft={draftText(modal.quote.customer,quoteLead?.language??"English",modal.quote)}/></div>
       <div className="form-actions"><div>
         {quoteLead && modal.scheduled ? <button className="button secondary" onClick={() => navigate({type: "scheduled", lead: quoteLead, scheduled: modal.scheduled!})}>Back to follow-up</button> :
           <button className="button secondary" onClick={close}>Close preview</button>}
         {quoteLead && !closed(quoteLead.stage) && !modal.scheduled && <button className="button secondary" onClick={() => navigate({type: "schedule", lead: quoteLead, quoteId: modal.quote.id})}><WhatsAppIcon /> Schedule follow-up</button>}
-        <button className="button primary" onClick={() => window.print()}><FileText size={17} /> Print / Save as PDF</button></div></div>
+      </div></div>
     </>}
   </dialog>;
 }
@@ -514,45 +524,41 @@ function FollowupForm({lead, save, actions}: {lead: Lead; save: Save; actions: F
   </form>;
 }
 
-function draftText(name: string, language: string, quote?: Quote, machineId?: string) {
-  const machine = findMachine(quote?.machine || machineId);
-  const amount = quote ? quote.unitPrice * quote.quantity : machine?.price;
-  const catalog = quote?.catalogPrices && (language === "Telugu"
-    ? "మా అన్ని చెరకు జ్యూస్ మెషిన్ల మోడల్స్, ధరలు ఈ కొటేషన్‌లో ఉన్నాయి. మీకు నచ్చిన మోడల్ చెప్పండి."
-    : "The attached quotation lists all of our sugarcane juice machine models and prices. Please tell us which model you're interested in.");
-  const model = machine && amount && (language === "Telugu"
-    ? `మీరు అడిగిన ${machine.name} చెరకు జ్యూస్ మెషిన్ ${quote ? "కొటేషన్ మొత్తం" : "ధర"} ${rupees(amount)}. ఈ ధరలో GST కలిపి ఉంది.`
-    : `The ${quote ? "quotation total" : "price"} for the ${machine.name} sugarcane juice machine is ${rupees(amount)}, including GST.`);
-  if (language === "Hindi") return [
-    "नमस्ते " + name + " जी! हरि हर मशीनरी में आपका स्वागत है।",
-    quote?.catalogPrices ? "कृपया संलग्न कोटेशन में मशीनों के मॉडल और कीमतें देखें।" :
-    machine && amount ? machine.name + " गन्ने की जूस मशीन की कीमत " + rupees(amount) + " है, जिसमें जीएसटी शामिल है।" :
-    "आप किस गन्ने की जूस मशीन की जानकारी चाहते हैं?"
-  ].join("\n");
-  if (language === "Telugu") return [
-    `నమస్తే ${name} గారు! హరి హర మెషినరీకి స్వాగతం.`,
-    catalog || model || "మా చెరకు జ్యూస్ మెషిన్ల మోడల్స్, ధరలు తెలుసుకోవడానికి మీకు కావాల్సిన మెషిన్ గురించి చెప్పండి.",
-  ].join("\n");
-  return [
-    `Hello ${name}, thank you for contacting Hari Hara Machinery.`,
-    catalog || model || "Please tell us which sugarcane juice machine you are interested in so we can share the details.",
-  ].join("\n");
+function draftText(name:string,language:string,quote?:Quote,machineId?:string,settings=defaults) {
+  const model=settings.models.find(m=>m.id===machineId);
+  const item=quote ? quotationTitle(quote) : model?.name;
+  const amount=quote ? quotationAmount(quote) : model ? currency(Math.round(model.price*100)) : "";
+  const detail=quote?.catalogPrices ? quoteNumber(quote.id) :
+    item ? (quote ? quoteNumber(quote.id)+" · " : "")+item+" · "+amount : "";
+  const extra=!quote && model ? (settings.inclusive?" (GST included)":" + GST") : "";
+  const greeting=language==="Telugu" ? "నమస్తే "+name+" గారు! హరి హర మెషినరీకి స్వాగతం." :
+    language==="Hindi" ? "नमस्ते "+name+" जी! हरि हर मशीनरी में आपका स्वागत है।" :
+    "Hello "+name+", thank you for contacting Hari Hara Machinery.";
+  const body=quote ? language==="Telugu" ? "దయచేసి జత చేసిన కొటేషన్ చూడండి." :
+    language==="Hindi" ? "कृपया संलग्न कोटेशन देखें।" : "Please review the attached quotation." :
+    language==="Telugu" ? "మీకు ఏ చెరకు జ్యూస్ మెషిన్ గురించి వివరాలు కావాలి?" :
+    language==="Hindi" ? "आप किस गन्ने की जूस मशीन की जानकारी चाहते हैं?" :
+    "Which sugarcane juice machine would you like to discuss?";
+  const flag=quote?.snapshot?.demo || (!quote && model && settings.demo) ? "Fictional demo · Not for issue" :
+    quote?.snapshot && pending(quote.snapshot) ? "Draft · Pending owner review" : "";
+  return [flag,greeting,body,detail+extra].filter(Boolean).join("\n");
 }
 
-function DraftForm({lead, quotes, record, busy, feedback}: {
+function DraftForm({lead, quotes, record, busy, feedback, settings}: {
+  settings:Settings;
   lead: Lead; quotes: Quote[]; record: () => void; busy: boolean; feedback: ReactNode;
 }) {
   const [language, setLanguage] = useState(["Hindi","Telugu"].includes(lead.language) ? lead.language : "English");
   const [reference, setReference] = useState("");
-  const [message, setMessage] = useState(() => draftText(lead.name, language, undefined, lead.interest));
+  const [message, setMessage] = useState(() => draftText(lead.name, language, undefined, lead.interest,settings));
   const [copied, setCopied] = useState("");
-  const locationLink = factoryAddress;
+  const locationLink = settings.address;
   const [location, setLocation] = useState(() => (language === "Telugu" ? "మా ఫ్యాక్టరీ లొకేషన్" : "Our factory location") + "\n" + locationLink);
 
   function updateDraft(nextLanguage: string, nextReference: string) {
     setLanguage(nextLanguage);
     setReference(nextReference);
-    setMessage(draftText(lead.name, nextLanguage, quotes.find(quote => quote.id === nextReference), lead.interest));
+    setMessage(draftText(lead.name, nextLanguage, quotes.find(quote => quote.id === nextReference), lead.interest,settings));
     if (nextLanguage !== language) setLocation((nextLanguage === "Telugu" ? "మా ఫ్యాక్టరీ లొకేషన్" : "Our factory location") + "\n" + locationLink);
     setCopied("");
   }
@@ -667,79 +673,4 @@ function ScheduledDetails({lead, entry, quote, busy, feedback, navigate, approve
         <button className="button primary" type="button" disabled={busy} onClick={approve}><Check size={16} aria-hidden /> Approve follow-up</button>}
     </div></div>
   </>;
-}
-
-function QuoteForm({lead, startWithCatalog, save, actions}: {
-  lead: Lead; startWithCatalog: boolean; save: (action: string, values: object) => void; actions: FormActions;
-}) {
-  const initial = findMachine(lead.interest) ?? machines[0];
-  const [full, setFull] = useState(startWithCatalog);
-  const [machineId, setMachine] = useState(initial.id);
-  const [unitPrice, setUnitPrice] = useState(String(initial.price));
-  const [quantity, setQuantity] = useState("1");
-  const machine = findMachine(machineId) ?? initial;
-  return <form onSubmit={event => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const terms = form.get("terms");
-    if (full) {
-      save("catalogQuote", {prices: machines.map(model => Number(form.get(model.id))), terms});
-    } else {
-      save("quote", {machine: machineId, quantity: Number(quantity), unitPrice: Number(unitPrice), terms});
-    }
-  }}>
-    <div className="dialog-body form-grid">
-      <p className="form-context span-full">Quotation for <strong>{lead.name}</strong></p>
-      <label className="span-full">Quotation type<select value={full ? "catalog" : "machine"} onChange={event => setFull(event.target.value === "catalog")}>
-        <option value="catalog">All machines</option><option value="machine">One machine</option>
-      </select></label>
-      {full ? <fieldset className="catalog-prices span-full">
-        <legend>Price per machine (₹, GST included)</legend>
-        <p className="form-context">Send this quotation when the customer is still choosing a model.</p>
-        {machines.map(model => <label key={model.id}><span><img src={model.photo} alt="" width={32} height={32} />{model.name}</span>
-          <input name={model.id} type="number" required min={1} max={10000000} step={1} defaultValue={model.price} />
-        </label>)}
-      </fieldset> : <>
-      <label className="span-full">Machine model<select value={machineId} onChange={event => {
-        const next = findMachine(event.target.value);
-        if (next) {setMachine(next.id); setUnitPrice(String(next.price));}
-      }}>{machines.map(model => <option key={model.id} value={model.id}>{model.name} · {rupees(model.price)}</option>)}</select></label>
-      <div className="machine-preview span-full"><img alt={machine.name} src={machine.photo} />
-        <div><strong>{machine.name}</strong><p>SS 304 stainless steel · {machine.motor} single-phase motor</p><p>{machine.output} glasses per hour (200 ml)</p></div>
-      </div>
-      <label>Quantity<input type="number" required min={1} max={100} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
-      <label>Unit price (₹, GST included)<input type="number" required min={1} max={10000000} step={1} value={unitPrice} onChange={event => setUnitPrice(event.target.value)} /></label>
-      <div className="total span-full"><span>Quotation total <small>GST included</small></span><strong>{rupees(Number(unitPrice) * Number(quantity))}</strong></div>
-      </>}
-      <label className="span-full">Terms or delivery notes<textarea name="terms" rows={2} maxLength={600} placeholder="Optional" /></label>
-    </div>
-    {actions("Save quotation")}
-  </form>;
-}
-
-function QuoteDocument({quote}: {quote: Quote}) {
-  const machine = findMachine(quote.machine);
-  const catalogPrices = quote.catalogPrices;
-  return <article className="quote-document">
-    <div className="quote-head"><Brand /><span>{quoteNumber(quote.id)}</span></div>
-    <h2>{catalogPrices ? "All-machine quotation" : "Machine quotation"}</h2>
-    <div className="quote-party"><div><small>Prepared for</small><strong>{quote.customer}</strong><span>+91 {quote.phone}</span>{quote.location && <span>{quote.location}</span>}</div>
-      <div><small>Date issued</small><strong>{showDate(quote.created)}</strong></div></div>
-    {catalogPrices ? <>
-      <p className="quote-catalog-note">Fully automatic · SS 304 stainless steel · Prices include GST</p>
-      <table className="quote-catalog-table"><thead><tr><th>Machine model</th><th>Price per machine</th></tr></thead>
-        <tbody>{machines.filter(model => Object.hasOwn(catalogPrices, model.id)).map(model => <tr key={model.id}>
-          <td><div className="quote-catalog-model"><img src={model.photo} alt="" width={48} height={48} />
-            <div><strong>{model.name}</strong><small>{model.motor} single-phase · {model.output} glasses/hour (200 ml)</small></div></div></td>
-          <td><strong>{rupees(catalogPrices[model.id])}</strong></td>
-        </tr>)}</tbody></table>
-    </> : <>{machine && <div className="quote-machine"><img src={machine.photo} alt={machine.name} /><div><h3>{machine.name}</h3>
-      <p>Fully automatic · SS 304 stainless steel<br />{machine.motor} single-phase motor</p>
-      <p>{machine.output} glasses/hour (200 ml)<br />{machine.yield} ml/kg, depending on cane quality</p></div></div>}
-    <div className="quote-amounts"><span>Quantity <strong>{quote.quantity}</strong></span><span>Unit price <strong>{rupees(quote.unitPrice)}</strong></span>
-      <span className="quote-grand">Total · GST included <strong>{rupees(quote.unitPrice * quote.quantity)}</strong></span>
-    </div></>}
-    {quote.terms && <div className="quote-terms"><strong>Terms and delivery notes</strong><p>{quote.terms}</p></div>}
-    <div className="quote-footer"><strong>Hari Hara Sugarcane Machinery</strong><span>{businessPhones}</span><span>{factoryAddress}</span></div>
-  </article>;
 }

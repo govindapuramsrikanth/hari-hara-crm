@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { machines } from "./catalog";
+import type { Settings } from "./pricing";
 import { languages, sources, type Lead } from "./crm-model";
 import { csvLeads, invalidReason, normalizePhone, pastedLeads, type Candidate } from "./capture";
 
-function prepare(row: Candidate) {
+function prepare(row: Candidate, machines:Settings["models"]) {
   const match = (options: readonly string[], value: string) =>
     options.find(v => v.toLowerCase() === value.toLowerCase()) ?? value;
   const product = machines.find(m => [m.name,m.id].some(v => v.toLowerCase() === row.interest.toLowerCase()));
@@ -11,7 +11,8 @@ function prepare(row: Candidate) {
     interest:product?.id ?? "", notes:!product && row.interest ? [row.notes,"Product: "+row.interest].filter(Boolean).join("\n") : row.notes};
 }
 
-export function LeadImport({leads,open,create,refresh,busy,setBusy,close}: {
+export function LeadImport({leads,open,create,refresh,busy,setBusy,close,models:machines}: {
+  models:Settings["models"];
   leads: Lead[]; open: (lead:Lead)=>void; create:(row:Candidate)=>Promise<unknown>;
   refresh:()=>Promise<unknown>; busy:boolean; setBusy:(value:boolean)=>void; close:()=>void;
 }) {
@@ -42,7 +43,7 @@ export function LeadImport({leads,open,create,refresh,busy,setBusy,close}: {
       const values = csv ? csvLeads(input) : pastedLeads(input);
       if (!values.length) throw Error("Paste a lead or choose a CSV file.");
       if (values.length>200) throw Error("Split the import into batches of up to 200 leads.");
-      setRows(values.map(prepare));
+      setRows(values.map(row=>prepare(row,machines)));
       setSkip([]);
     } catch (e) {setError((e as Error).message);}
   }

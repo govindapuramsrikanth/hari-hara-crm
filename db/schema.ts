@@ -35,6 +35,7 @@ export const quotes = sqliteTable("quotes", {
   quantity: integer().notNull(),
   unitPrice: integer("unit_price").notNull(),
   catalogPrices: text("catalog_prices"),
+  snapshot: text(),
   terms: text().notNull(),
   created: text().notNull(),
 }, (table) => [index("quotes_owner_lead").on(table.owner, table.leadId)]);
@@ -75,3 +76,9 @@ export const marketWeeks = sqliteTable("market_weeks", {
   publicValues: text("public_values"),
   insightValues: text("insight_values"),
 }, (table) => [primaryKey({ columns: [table.owner, table.profileId, table.week] })]);
+
+export const quoteSettings = sqliteTable("quote_settings", {
+  owner: text().primaryKey(),
+  revision: text().notNull(),
+  settings: text().notNull(),
+});

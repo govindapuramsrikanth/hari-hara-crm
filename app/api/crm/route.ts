@@ -1,3 +1,5 @@
+import { defaults } from "../../quote-defaults";
+import { snapshot, type Settings } from "../../pricing";
 import { normalizePhone } from "../../capture";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -11,7 +13,21 @@ export const dynamic = "force-dynamic";
 const clean = (limit: number) => z.string().trim().max(limit);
 const machineId = z.string().refine(value => machines.some(machine => machine.id === value));
 const dateValue = z.string().date().refine(value => Number(value.slice(0, 4)) >= 1900 && Number(value.slice(0, 4)) < 2200);
-const price = z.number().int().min(1).max(10_000_000);
+const money = z.number().min(0).max(1_000_000_000).refine(n=>Math.round(n*100)/100===n,"Use at most two decimal places.");
+const price = money.refine(n=>n>=0.01 && n<=10_000_000,"Enter a valid price.");
+const settingsSchema = z.object({
+  seller:clean(120).min(1),address:clean(300),phone:clean(80),gstin:clean(15).toUpperCase().regex(/^$|^[A-Z0-9]{15}$/,"Use 15 characters for GSTIN."),
+  hsn:clean(8).regex(/^$|^\d{4,8}$/,"Use 4–8 digits for HSN."),demo:z.boolean(),inclusive:z.boolean(),
+  rate:money.refine(n=>n<=100).nullable(),
+  validity:clean(160),warranty:clean(300),delivery:clean(160),advance:clean(160),balance:clean(160),service:clean(300),
+  models:z.array(z.object({id:machineId,name:clean(90).min(1),price})).length(machines.length)
+    .refine(rows=>rows.every((row,i)=>row.id===machines[i]?.id),"Check the catalog model order.")
+}).refine(s=>s.inclusive || s.rate!==null,"Set a GST rate for exclusive pricing.");
+const quoteFields = {settingsRevision:z.string().max(36).default(""),split:z.enum(["local","interstate","pending"]).default("pending")};
+async function readSettings(db:D1Database,owner:string) {
+  const row=await db.prepare("SELECT revision,settings FROM quote_settings WHERE owner=?").bind(owner).first<{revision:string;settings:string}>();
+  return {settings:row ? JSON.parse(row.settings) as Settings : defaults,settingsRevision:row?.revision??""};
+}
 const uuid = z.string().uuid();
 const leadFields = {
   name: clean(100).min(1, "Enter the customer name."),
@@ -23,9 +39,10 @@ const leadFields = {
 };
 const write = z.discriminatedUnion("action", [
   z.object({action: z.literal("lead"), id: z.string().uuid().optional(), revision: z.string().uuid().optional(), ...leadFields}),
-  z.object({action: z.literal("quote"), id: z.string().uuid(), operationId: z.string().uuid(), machine: machineId,
+  z.object({action:z.literal("settings"),settings:settingsSchema,settingsRevision:z.string().max(36)}),
+  z.object({...quoteFields,discount:money.default(0),action: z.literal("quote"), id: z.string().uuid(), operationId: z.string().uuid(), machine: machineId,
     quantity: z.number().int().min(1).max(100), unitPrice: price, terms: clean(600)}),
-  z.object({action: z.literal("catalogQuote"), id: uuid, operationId: uuid, prices: z.array(price).length(machines.length), terms: clean(600)}),
+  z.object({...quoteFields,action: z.literal("catalogQuote"), id: uuid, operationId: uuid, prices: z.array(price).length(machines.length), terms: clean(600)}),
   z.object({action: z.literal("schedule"), id: uuid, scheduleId: uuid, scheduleRevision: uuid.optional(), quoteId: uuid,
     date: dateValue, time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose a valid time."), message: clean(1500).min(1, "Enter the follow-up message.")}),
   z.object({action: z.literal("finishSchedule"), id: uuid, scheduleId: uuid, scheduleRevision: uuid, status: z.enum(["sent", "cancelled"])}),
@@ -54,7 +71,7 @@ export async function GET() {
         first_reply AS firstReply, campaign, content_url AS contentUrl, created, updated, revision
         FROM leads WHERE owner = ? ORDER BY updated DESC`).bind(user.userId),
       db.prepare(`SELECT id, lead_id AS leadId, customer, phone, location, machine, quantity,
-        unit_price AS unitPrice, catalog_prices AS catalogPrices, terms, created FROM quotes WHERE owner = ? ORDER BY created DESC`).bind(user.userId),
+        unit_price AS unitPrice, snapshot, catalog_prices AS catalogPrices, terms, created FROM quotes WHERE owner = ? ORDER BY created DESC`).bind(user.userId),
       db.prepare(`SELECT id, lead_id AS leadId, kind, note, due, created
         FROM activity WHERE owner = ? ORDER BY created DESC`).bind(user.userId),
       db.prepare(`SELECT id, lead_id AS leadId, quote_id AS quoteId, scheduled_at AS scheduledAt, message, status, revision,
@@ -62,9 +79,10 @@ export async function GET() {
         FROM scheduled_followups WHERE owner = ? ORDER BY scheduled_at`).bind(user.userId),
     ]);
     const records = quotes.results.map(quote => ({ ...quote,
+      snapshot: typeof quote.snapshot === "string" ? JSON.parse(quote.snapshot) : null,
       catalogPrices: typeof quote.catalogPrices === "string" ? JSON.parse(quote.catalogPrices) : null,
     }));
-    return reply({ leads: leads.results, quotes: records, activity: activity.results, scheduled: scheduled.results });
+    return reply({ ...await readSettings(db,user.userId), leads: leads.results, quotes: records, activity: activity.results, scheduled: scheduled.results });
   } catch {
     console.error("CRM database read failed.");
     return reply({ error: "Could not load the CRM. Please retry." }, 500);
@@ -102,6 +120,16 @@ export async function POST(request: Request) {
   const stale = () => reply({ error: "This lead changed in another window. Reload the CRM and try again." }, 409);
 
   try {
+    if (input.action === "settings") {
+      // Each authenticated identity owns its isolated workspace. Never accept an owner from the client.
+      const value=JSON.stringify(input.settings);
+      const result=input.settingsRevision
+        ? await db.prepare("UPDATE quote_settings SET settings=?,revision=? WHERE owner=? AND revision=?")
+          .bind(value,revision,owner,input.settingsRevision).run()
+        : await db.prepare("INSERT INTO quote_settings(owner,settings,revision) VALUES (?,?,?) ON CONFLICT(owner) DO NOTHING")
+          .bind(owner,value,revision).run();
+      return result.meta.changes ? reply({id:revision}) : reply({error:"Settings changed. Reload before editing."},409);
+    }
     if (input.action === "lead") {
       const {name, phone, source, location, language, interest, notes, campaign, contentUrl} = input;
       if (input.id) {
@@ -122,12 +150,19 @@ export async function POST(request: Request) {
     if (input.action === "quote" || input.action === "catalogQuote") {
       const id = input.operationId;
       const full = input.action === "catalogQuote";
+      const {settings,settingsRevision}=await readSettings(db,owner);
+      if (settingsRevision!==input.settingsRevision) return reply({error:"Catalog or terms changed. Reload to review the new settings."},409);
+      let frozen;
+      try {
+        frozen=full ? snapshot(settings,{machine:"catalog",quantity:1,unitPrice:0,discount:0,split:input.split},input.prices)
+          : snapshot(settings,input);
+      } catch (error) {return reply({error:(error as Error).message},400);}
       const catalogPrices = full ? JSON.stringify(Object.fromEntries(machines.map((machine, index) => [machine.id, input.prices[index]]))) : null;
       const result = await db.prepare(`INSERT INTO quotes (id, owner, lead_id, customer, phone, location, machine,
-        quantity, unit_price, terms, created, catalog_prices) SELECT ?, owner, id, name, phone, location, ?, ?, ?, ?, ?, ?
+        quantity, unit_price, terms, created, catalog_prices, snapshot) SELECT ?, owner, id, name, phone, location, ?, ?, ?, ?, ?, ?, ?
         FROM leads WHERE owner = ? AND id = ? AND stage <> 'stop' ON CONFLICT(id) DO NOTHING`)
         .bind(id, full ? "catalog" : input.machine, full ? 1 : input.quantity, full ? 0 : input.unitPrice,
-          input.terms, now, catalogPrices, owner, input.id).run();
+          input.terms, now, catalogPrices, JSON.stringify(frozen), owner, input.id).run();
       if (result.meta.changes) return reply({ id }, 201);
       const existing = await db.prepare("SELECT id FROM quotes WHERE owner = ? AND lead_id = ? AND id = ?")
         .bind(owner, input.id, id).first();

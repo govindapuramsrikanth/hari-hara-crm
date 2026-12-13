@@ -93,6 +93,33 @@ Source spend is unavailable, so the report does not estimate financial ROI.
 The local demo applies migration 0004 for the loss reason and quote send
 timestamp. It preserves earlier quotes, activities and market data.
 
+## Quotations
+
+Open **Quotations → Quote settings** to set seller details, GSTIN, HSN,
+GST percentage, inclusive or exclusive catalog prices, model names and
+standard terms. The current database stores one configuration per workspace
+owner. The local demo shares a single development identity. It does not
+provide separate staff permissions.
+
+Use **Fill fictional demo terms & tax** only for a demonstration. The sample
+values are invented. Clear the demo fields and enter owner-confirmed values
+before issuing quotes. Missing configuration marks new documents as drafts.
+The five models share one HSN and tax rate. Confirm the 0.5 HP model name
+against the actual catalog. Unconfirmed output and yield figures are omitted.
+
+1. Open a buyer and choose **New quotation**. Pick one machine or all models
+   as alternatives. Select the applicable tax breakdown.
+2. For one model, enter quantity, unit price and a flat line discount in INR.
+   Prices and discounts use paise. The discount reduces the line subtotal
+   before the app extracts included GST or adds exclusive GST. For a split
+   with an odd number of paise, the second component gets the extra paise.
+3. Review the totals and terms, then save. Migration 0005 stores the
+   settings and calculated lines with each new quote. Earlier records use
+   their original prices and notes without backfilling current terms.
+4. Use **Download PDF** or **Print**. **Share on WhatsApp** opens an editable
+   draft. Attach the downloaded PDF manually. The app has no public quote
+   URL and does not send a message or confirm delivery automatically.
+
 ## Vinext starter reference
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.

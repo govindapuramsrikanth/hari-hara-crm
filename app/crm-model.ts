@@ -64,7 +64,7 @@ export type Lead = {
 export type Quote = {
   id: string; leadId: string; customer: string; phone: string; location: string;
   machine: string; quantity: number; unitPrice: number; terms: string; created: string;
-  catalogPrices: Record<string, number> | null;
+  catalogPrices: Record<string, number> | null; snapshot: import("./pricing").Snapshot | null;
 };
 export type Activity = {
   id: string; leadId: string; kind: string; note: string; due: string | null; created: string;
@@ -74,10 +74,8 @@ export type ScheduledFollowup = {
   approvedAt: string | null; approvedPhone: string | null;
   status: "scheduled" | "sent" | "cancelled"; revision: string;
 };
-export type Workspace = { leads: Lead[]; quotes: Quote[]; activity: Activity[]; scheduled: ScheduledFollowup[] };
+export type Workspace = { settings?:import("./pricing").Settings; settingsRevision?:string; leads: Lead[]; quotes: Quote[]; activity: Activity[]; scheduled: ScheduledFollowup[] };
 export const quoteNumber = (id: string) => "HH-" + id.slice(0, 8).toUpperCase();
-export const factoryAddress = "[Factory address pending]";
-export const businessPhones = "[Business phone pending]";
 
 export function callbackAt(lead: Lead) {
   // Legacy date-only callbacks remain due through the end of the India business day.

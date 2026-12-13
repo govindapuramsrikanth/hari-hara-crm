@@ -389,3 +389,33 @@ td .contact-actions { margin-top:8px; min-width:255px; }
   .source-table :is(th,td):first-child { padding-left:8px; }
   .source-table :is(th,td):last-child { padding-right:8px; }
 }
+
+.pricing label, .pricing details, .quote-tools label { min-width:0; }
+.pricing summary, .quote-tools summary { cursor:pointer; font-weight:650; color:var(--green); padding-block:10px; }
+.pricing p, .quote-tools p { overflow-wrap:anywhere; font-size:.9rem; margin:6px 0; }
+.price-edit { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:10px; }
+.quote-document { overflow-wrap:anywhere; }
+.quote-head { flex-wrap:wrap; }
+.quote-state { color:#93410b; font-weight:700; margin:8px 0; }
+.price-section { margin:14px 0; border:1px solid var(--edge); border-radius:10px; overflow:hidden; break-inside:avoid; }
+.price-section h3 { padding:10px 12px; font-size:.96rem; color:#16462d; background:#e8f2e9; }
+.price-section dl { margin:0; }
+.price-section dl > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.45fr); gap:10px; padding:7px 12px; font-size:.9rem; overflow-wrap:anywhere; }
+.price-section dt { color:#475b51; }
+.price-section dd { text-align:right; margin:0; white-space:pre-wrap; font-variant-numeric:tabular-nums; }
+.price-final { font-weight:750; background:#eff6ef; }
+.quote-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.quote-tools details,.quote-tools p { flex-basis:100%; min-width:0; }
+.quote-tools textarea { display:block; margin:8px 0; font-size:1rem; }
+@media(max-width:600px) {
+  .panel-heading:has(.button) {flex-wrap:wrap;}
+  .quote-document > h2 {font-size:1.3rem;}
+  .price-section dl > div {padding:7px 9px;}
+  .price-edit {grid-template-columns:minmax(0,1fr);}
+}
+@media print {
+  .price-section dl > div {padding:3px 8px;font-size:10pt;}
+  .price-section h3 {padding:5px 8px;}
+  .price-section {margin:6px 0;}
+  .printed-quote {overflow:visible;}
+}
