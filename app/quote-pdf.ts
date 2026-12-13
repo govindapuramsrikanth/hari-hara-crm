@@ -56,8 +56,11 @@ export async function downloadQuote(q:Quote) {
     }
     page.drawText(text,{x,y,size,font,color});
   }
+  const logo=q.snapshot?.logo;
+  const mark=logo ? await (logo.startsWith("data:image/png")?doc.embedPng(logo):doc.embedJpg(logo)) : null;
   async function header() {
     y=799;
+    if(mark) page.drawImage(mark,{x:515,y:797,...mark.scaleToFit(34,32)});
     for(const line of lines(info.seller,380,16,true)){await draw(line,40,16,true,green);y-=22;}
     await draw(info.title,40,11,true);
     await draw(info.number,438,11,true,green);

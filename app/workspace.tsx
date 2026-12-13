@@ -6,11 +6,13 @@ import {
   FileText, LockKeyhole, MessageSquareText, Pencil, Plus, Search, Sprout, Phone, UsersRound, X,
 } from "lucide-react";
 import { normalizePhone } from "./capture";
+import {Payback} from "./payback-panel";
 import { LeadImport } from "./lead-import";
 import {QuoteForm,QuoteSettings,QuoteDocument,QuoteTools} from "./quotation";
 import {defaults} from "./quote-defaults";
 import {currency,pending,type Settings} from "./pricing";
 import {quoteTotal as quotationAmount} from "./quote-document";
+import {Team,accountRequest,type Account} from "./team";
 import { machines } from "./catalog";
 import { Pipeline, Reports } from "./sales";
 import {
@@ -21,7 +23,7 @@ import {
 
 type View = "Today" | "Leads" | "Follow-ups" | "Quotations" | "Pipeline" | "Reports";
 type Modal =
-  | { type: "settings" | "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
+  | { type: "team" | "settings" | "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
   | { type: "schedule"; lead: Lead; quoteId?: string; scheduled?: ScheduledFollowup }
   | { type: "scheduled"; lead: Lead; scheduled: ScheduledFollowup }
   | { type: "preview"; quote: Quote; scheduled?: ScheduledFollowup };
@@ -60,10 +62,10 @@ function followupStatus(entry: ScheduledFollowup, lead: Lead, now: string) {
   return approved(entry, lead) ? "Approved" : "Needs approval";
 }
 
-export function Brand() {
+export function Brand({settings}:{settings?:Settings}) {
   return <div className="brand">
-    <span className="brand-mark"><Sprout size={23} strokeWidth={2.15} aria-hidden /></span>
-    <span><strong>HARI HARA</strong><small>SUGARCANE MACHINERY</small></span>
+    {settings?.logo ? <img alt="" width={42} height={42} src={settings.logo}/> : <span className="brand-mark"><Sprout size={23} strokeWidth={2.15} aria-hidden /></span>}
+    <span><strong>{settings?.seller || "Sales CRM"}</strong><small>SALES WORKSPACE</small></span>
   </div>;
 }
 
@@ -87,7 +89,9 @@ async function request<T>(method = "GET", body?: object): Promise<T> {
   return result;
 }
 
-export function Crm() {
+type Access={account:Account;updateAccount:(a:Account)=>void};
+export function Crm({account,updateAccount}:Access) {
+  const owner=account.role==="owner";
   const [data, setData] = useState(emptyWorkspace);
   const [view, setView] = useState<View>("Today");
   const [modal, setModal] = useState<Modal | null>(null);
@@ -158,7 +162,7 @@ export function Crm() {
   const addLead = () => setModal({type: "lead"});
   const pageCopy = {
     Today: {title:"Today", subtitle:"Start with overdue work. Each buyer appears once, with their earliest task first."},
-    Leads: {title: "Lead inbox", subtitle: "Manage sugarcane machine inquiries from first contact to sale."},
+    Leads: {title: "Lead inbox", subtitle: "Manage enquiries from first contact to sale."},
     "Follow-ups": {title: "Follow-up worklist", subtitle: "See which quotes are due to send and track upcoming calls."},
     Quotations: {title: "Quotations", subtitle: "Review full-catalog and individual machine quotations."},
     Pipeline: {title:"Sales pipeline", subtitle:"Open a buyer or record an outcome. Awaiting callback and Call later appear under Contacted."},
@@ -168,7 +172,7 @@ export function Crm() {
   return <>
     <div className="shell">
       <aside className="sidebar">
-        <Brand />
+        <Brand settings={settings} />
         <nav aria-label="CRM navigation">
           {navigation.map(({name, icon: Icon}) => <button key={name} type="button" onClick={() => changeView(name)}
             aria-current={view === name ? "page" : undefined} className={view === name ? "nav-active" : ""}>
@@ -180,7 +184,13 @@ export function Crm() {
 
       <div className="main-shell">
         <header className="topbar">
-          <span>Sales workspace <ChevronRight size={15} aria-hidden /> <strong>{view}</strong></span>
+          <div className="session-tools">
+            {owner?<button className="text-button" onClick={()=>setModal({type:"team"})}>Owner tools</button>:<strong>Staff</strong>}
+            <button className="text-button" onClick={async()=>{
+              try {await accountRequest({action:"logout"});updateAccount({});location.replace("/");}
+              catch {setLoadError("Sign out failed. Check your connection and try again.");}
+            }}>Sign out</button>
+          </div>
           <span className="header-date"><Clock3 size={15} aria-hidden /> {showDate(today)} <span>IST</span></span>
         </header>
         <main className="main-content">
@@ -290,7 +300,7 @@ export function Crm() {
 
           {view === "Quotations" && <section className="panel">
             <div className="panel-heading"><div><h2>Saved quotations</h2><p>Select a quotation to preview, download or print.</p></div>
-              <button className="button secondary small" disabled={loading || !!loadError} onClick={()=>setModal({type:"settings"})}>Quote settings</button></div>
+              {owner && <button className="button secondary small" disabled={loading || !!loadError} onClick={()=>setModal({type:"settings"})}>Quote settings</button>}</div>
             {loading ? <p className="loading">Loading quotations…</p> : !loadError && (data.quotes.length ?
               <div className="table-wrap"><table><thead><tr><th>Quotation</th><th>Customer</th><th>Model selection</th><th>Pricing</th><th>Date</th><th><span className="sr-only">Action</span></th></tr></thead>
                 <tbody>{data.quotes.map(quote => <tr key={quote.id}>
@@ -304,7 +314,7 @@ export function Crm() {
     </div>
 
     {modal && <CrmDialog key={modal.type + (modal.type === "preview" ? modal.quote.id : modal.lead?.id ?? "")}
-      modal={modal} data={data} refresh={refresh} close={() => setModal(null)} navigate={setModal}
+      account={account} updateAccount={updateAccount} modal={modal} data={data} refresh={refresh} close={() => setModal(null)} navigate={setModal}
       saved={async (message, result, action) => {
         let latest: Workspace;
         try {
@@ -329,12 +339,12 @@ export function Crm() {
   </>;
 }
 
-type DialogProps = {
+type DialogProps = Access & {
   modal: Modal; data: Workspace; refresh: () => Promise<Workspace>; close: () => void; navigate: (modal: Modal) => void;
   saved: (message: string, result: {id: string; scheduleId?: string}, action: string) => Promise<void>;
 };
 
-function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) {
+function CrmDialog({account,updateAccount,modal, data, refresh, close, navigate, saved}: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const lastQuoteRequest = useRef<{ values: string; id: string }>(null);
   const [busy, setBusy] = useState(false);
@@ -345,7 +355,7 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
   const leadScheduled = data.scheduled.filter(entry => entry.leadId === lead?.id && entry.status === "scheduled");
   const quoteLead = modal.type === "preview" ? data.leads.find(item => item.id === modal.quote.leadId) : undefined;
   const title = {
-    settings:"Quote settings", import: "Import leads", lead: lead ? "Edit customer details" : "Quick Add",
+    team:"Owner tools", settings:"Business & quote settings", import: "Import leads", lead: lead ? "Edit customer details" : "Quick Add",
     details: "Customer details", followup: "Log outcome", draft: "Customer reply draft",
     quote: "New quotation", preview: "Quotation preview", schedule: "Schedule follow-up", scheduled: "Scheduled quotation follow-up",
   }[modal.type];
@@ -455,6 +465,7 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
           const quote = leadQuotes.find(item => item.id === entry.quoteId);
           return <li key={entry.id}><button className="text-button" onClick={() => navigate({type: "scheduled", lead, scheduled: entry})}>{showSchedule(entry.scheduledAt)}</button> <span>{quote && quotationTitle(quote)}</span></li>;
         })}</ul></>}
+        <Payback key={lead.id}/>
         <h3>Timeline</h3>
         <ul className="history">{[
           {id:lead.id,created:lead.created,title:"Enquiry · "+lead.source,note:""},
@@ -471,13 +482,14 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
       save={values => submit("followup", values, "Follow-up recorded.")} actions={actions} />}
     {modal.type === "draft" && lead && <DraftForm settings={settings} lead={lead} quotes={leadQuotes}
       record={() => submit("reply", {}, "First reply recorded. The callback is on the worklist.")} busy={busy} feedback={feedback} />}
-    {modal.type === "settings" && <QuoteSettings settings={settings} actions={actions}
+    {modal.type==="team" && account.role==="owner" && <Team account={account} update={updateAccount} settings={()=>navigate({type:"settings"})}/>}
+    {modal.type === "settings" && account.role==="owner" && <QuoteSettings settings={settings} actions={actions}
       save={values=>submit("settings",{settings:values,settingsRevision:data.settingsRevision??""},"Quote settings saved.")}/>}
-    {modal.type === "quote" && lead && <QuoteForm lead={lead} settings={settings}
+    {modal.type === "quote" && lead && <QuoteForm owner={account.role==="owner"} lead={lead} settings={settings}
       save={(action, values) => submit(action, {...values,settingsRevision:data.settingsRevision??""}, "Quotation saved.")} actions={actions} />}
     {modal.type === "schedule" && <ScheduleForm lead={modal.lead} quotes={leadQuotes} selected={modal.quoteId} existing={modal.scheduled}
       save={values => submit("schedule", values, modal.scheduled ? "Follow-up rescheduled." : "Follow-up added to the worklist.")} actions={actions} />}
-    {modal.type === "scheduled" && <ScheduledDetails lead={modal.lead} entry={modal.scheduled}
+    {modal.type === "scheduled" && <ScheduledDetails owner={account.role==="owner"} lead={modal.lead} entry={modal.scheduled}
       quote={leadQuotes.find(item => item.id === modal.scheduled.quoteId)} busy={busy} feedback={feedback} navigate={navigate}
       approve={() => submit("approveSchedule", {scheduleId: modal.scheduled.id, scheduleRevision: modal.scheduled.revision, phone: modal.lead.phone},
         "Follow-up approved for manual sending.")}
@@ -531,9 +543,15 @@ function draftText(name:string,language:string,quote?:Quote,machineId?:string,se
   const detail=quote?.catalogPrices ? quoteNumber(quote.id) :
     item ? (quote ? quoteNumber(quote.id)+" · " : "")+item+" · "+amount : "";
   const extra=!quote && model ? (settings.inclusive?" (GST included)":" + GST") : "";
-  const greeting=language==="Telugu" ? "నమస్తే "+name+" గారు! హరి హర మెషినరీకి స్వాగతం." :
-    language==="Hindi" ? "नमस्ते "+name+" जी! हरि हर मशीनरी में आपका स्वागत है।" :
-    "Hello "+name+", thank you for contacting Hari Hara Machinery.";
+  const template=settings.templates?.[language==="Hindi"?"Hindi":language==="Telugu"?"Telugu":"English"];
+  if(!quote && template) {
+    const text=template.replaceAll("{name}",()=>name).replaceAll("{business}",()=>settings.seller);
+    return [settings.demo?"Fictional demo · Not for issue":"",text,detail+extra].filter(Boolean).join("\n");
+  }
+  const seller=quote?.snapshot?.seller??settings.seller;
+  const greeting=language==="Telugu" ? "నమస్తే "+name+" గారు! "+seller+" కి స్వాగతం." :
+    language==="Hindi" ? "नमस्ते "+name+" जी! "+seller+" में आपका स्वागत है।" :
+    "Hello "+name+", thank you for contacting "+seller+".";
   const body=quote ? language==="Telugu" ? "దయచేసి జత చేసిన కొటేషన్ చూడండి." :
     language==="Hindi" ? "कृपया संलग्न कोटेशन देखें।" : "Please review the attached quotation." :
     language==="Telugu" ? "మీకు ఏ చెరకు జ్యూస్ మెషిన్ గురించి వివరాలు కావాలి?" :
@@ -637,8 +655,8 @@ function ScheduleForm({lead, quotes, selected, existing, save, actions}: {
   </form>;
 }
 
-function ScheduledDetails({lead, entry, quote, busy, feedback, navigate, approve, finish}: {
-  lead: Lead; entry: ScheduledFollowup; quote?: Quote; busy: boolean; feedback: ReactNode;
+function ScheduledDetails({owner,lead, entry, quote, busy, feedback, navigate, approve, finish}: {
+  owner:boolean; lead: Lead; entry: ScheduledFollowup; quote?: Quote; busy: boolean; feedback: ReactNode;
   navigate: (modal: Modal) => void; approve: () => void; finish: (status: "sent" | "cancelled") => void;
 }) {
   const [copyStatus, setCopyStatus] = useState("");
@@ -670,7 +688,7 @@ function ScheduledDetails({lead, entry, quote, busy, feedback, navigate, approve
       <button className="button secondary" type="button" disabled={busy} onClick={() => finish("cancelled")}>Cancel follow-up</button>
       <button className="button secondary" type="button" disabled={busy} onClick={() => navigate({type: "schedule", lead, scheduled: entry})}>Reschedule</button>
       {canSend ? <button className="button primary" type="button" disabled={busy} onClick={() => finish("sent")}>Confirm quote sent</button> :
-        <button className="button primary" type="button" disabled={busy} onClick={approve}><Check size={16} aria-hidden /> Approve follow-up</button>}
+        owner && <button className="button primary" type="button" disabled={busy} onClick={approve}><Check size={16} aria-hidden /> Approve follow-up</button>}
     </div></div>
   </>;
 }

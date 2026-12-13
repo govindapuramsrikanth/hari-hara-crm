@@ -16,14 +16,34 @@ const sample:Partial<Settings>={
 };
 export function QuoteSettings({settings,actions,save}:Props & {save:(s:Settings)=>void}) {
   const [s,set]=useState(settings);
+  const [logoError,setLogoError]=useState("");
+  const templates=s.templates??{Telugu:"",Hindi:"",English:""};
   const fields={seller:"Seller name",address:"Seller address",phone:"Business contact",gstin:"Seller GSTIN",hsn:"HSN"};
   return <form onSubmit={e=>{e.preventDefault();save(s);}}>
     <div className="dialog-body form-grid pricing">
       <p className="span-full form-context">Only new quotations use these settings. Confirm the tax rate, classification, model names and terms before issuing.</p>
       <button type="button" className="button secondary span-full" onClick={()=>set({...s,...sample})}>Fill fictional demo terms & tax</button>
       {s.demo && <div className="span-full notice error">Fictional demo settings. Quotes are marked as samples.
-        <button className="text-button" type="button" onClick={()=>set({...defaults,models:s.models})}>Clear demo fields</button></div>}
+        <button className="text-button" type="button" onClick={()=>set({...defaults,models:s.models,logo:s.logo,templates:s.templates})}>Clear demo fields</button></div>}
       {(Object.keys(fields) as (keyof typeof fields)[]).map(k=><label key={k}>{fields[k]}<input value={s[k]} required={k==="seller"} maxLength={k==="gstin"?15:k==="hsn"?8:k==="phone"?80:k==="seller"?120:300} onChange={e=>set({...s,[k]:e.target.value})}/></label>)}
+      <div className="span-full">
+        <label>Business logo · PNG or JPEG up to 24 KB<input type="file" accept="image/png,image/jpeg" onChange={e=>{
+          const file=e.target.files?.[0];
+          if(!file) return;
+          if(file.size>24576 || !["image/png","image/jpeg"].includes(file.type)) {setLogoError("Choose a PNG or JPEG up to 24 KB.");return;}
+          const reader=new FileReader();
+          reader.onload=()=>{set(prev=>({...prev,logo:String(reader.result)}));setLogoError("");};
+          reader.onerror=()=>setLogoError("Could not read the logo.");
+          reader.readAsDataURL(file);
+        }}/></label>
+        {logoError && <p role="alert">{logoError}</p>}
+        {s.logo && <><img width={52} height={52} alt="Logo preview" src={s.logo}/><button className="text-button" type="button" onClick={()=>set({...s,logo:""})}>Remove logo</button></>}
+      </div>
+      <details className="span-full"><summary>First-reply templates</summary>
+        <p>Use {"{name}"} and {"{business}"}. Leave blank for the standard reply. Selected machine details are appended.</p>
+        {(["English","Telugu","Hindi"] as const).map(lang=><label key={lang}>{lang} reply<textarea maxLength={500} value={templates[lang]}
+          onChange={e=>set({...s,templates:{...templates,[lang]:e.target.value}})}/></label>)}
+      </details>
       <label>GST rate (%)<input type="number" min="0" max="100" step="0.01" required={!s.inclusive} value={s.rate??""} onChange={e=>set({...s,rate:e.target.value===""?null:Number(e.target.value)})}/></label>
       <label className="span-full">Catalog prices<select value={s.inclusive?"included":"extra"} onChange={e=>set({...s,inclusive:e.target.value==="included"})}>
         <option value="included">GST included in price</option><option value="extra">GST added to price</option>
@@ -46,7 +66,7 @@ function Breakdown({sections}:{sections:Section[]}) {
   </section>)}</>;
 }
 
-export function QuoteForm({lead,settings:s,actions,save}:Props & {lead:Lead;save:(action:string,values:object)=>void}) {
+export function QuoteForm({owner,lead,settings:s,actions,save}:Props & {owner:boolean;lead:Lead;save:(action:string,values:object)=>void}) {
   const [full,setFull]=useState(false);
   const [id,select]=useState(lead.interest||s.models[0].id);
   const model=s.models.find(m=>m.id===id)??s.models[0];
@@ -74,12 +94,12 @@ export function QuoteForm({lead,settings:s,actions,save}:Props & {lead:Lead;save
       <label>Tax treatment<select value={split} onChange={e=>setSplit(e.target.value as TaxSplit)}>
         <option value="pending">Pending review</option><option value="local">CGST + SGST</option><option value="interstate">IGST</option>
       </select></label>
-      {full ? s.models.map((m,i)=><label key={m.id}>{m.name} (₹)<input type="number" min=".01" max={10000000} step=".01" required value={prices[i]} onChange={e=>setPrices(prices.map((v,j)=>i===j?e.target.value:v))}/></label>) : <>
+      {full ? s.models.map((m,i)=><label key={m.id}>{m.name} (₹)<input type="number" min=".01" max={10000000} step=".01" required readOnly={!owner} value={prices[i]} onChange={e=>setPrices(prices.map((v,j)=>i===j?e.target.value:v))}/></label>) : <>
         <label className="span-full">Machine model<select value={model.id} onChange={e=>{
           select(e.target.value);setPrice(String(s.models.find(m=>m.id===e.target.value)!.price));
         }}>{s.models.map(m=><option key={m.id} value={m.id}>{m.name} · {currency(Math.round(m.price*100))}</option>)}</select></label>
         <label>Quantity<input type="number" min={1} max={100} step={1} required value={units} onChange={e=>setUnits(e.target.value)}/></label>
-        <label>Unit price (₹)<input type="number" min=".01" max={10000000} step=".01" required value={price} onChange={e=>setPrice(e.target.value)}/></label>
+        <label>Unit price (₹)<input type="number" min=".01" max={10000000} step=".01" required readOnly={!owner} value={price} onChange={e=>setPrice(e.target.value)}/></label>
         <label>Line discount (₹)<input type="number" min="0" step=".01" required value={discount} onChange={e=>setDiscount(e.target.value)}/></label>
       </>}
       {problem && <p role="alert" className="notice error span-full">{problem}</p>}
@@ -98,7 +118,7 @@ export function QuoteForm({lead,settings:s,actions,save}:Props & {lead:Lead;save
 export function QuoteDocument({quote}:{quote:Quote}) {
   const info=documentData(quote);
   return <article className="quote-document">
-    <div className="quote-head"><strong>{info.seller}</strong><span>{info.number}</span></div>
+    <div className="quote-head">{quote.snapshot?.logo && <img width={46} height={46} src={quote.snapshot.logo} alt=""/>}<strong>{info.seller}</strong><span>{info.number}</span></div>
     <h2>{info.title}</h2><p>{info.date}</p>
     {info.status && <p className="quote-state">{info.status}</p>}
     <Breakdown sections={info.sections}/>

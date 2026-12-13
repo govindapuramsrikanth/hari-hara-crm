@@ -1,9 +1,9 @@
-import { defaults } from "../../quote-defaults";
-import { snapshot, type Settings } from "../../pricing";
+import {readWorkspace, readSettings} from "../../workspace-data";
+import { snapshot } from "../../pricing";
 import { normalizePhone } from "../../capture";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { getChatGPTUser } from "../../chatgpt-auth";
+import { currentUser, safeWrite } from "../../auth";
 import { machines } from "../../catalog";
 import { afterDays, closed, indiaDay, languages, outcomes, reasons, sources, stages, type Stage } from "../../crm-model";
 import { secureLink } from "../../market-model";
@@ -16,6 +16,8 @@ const dateValue = z.string().date().refine(value => Number(value.slice(0, 4)) >=
 const money = z.number().min(0).max(1_000_000_000).refine(n=>Math.round(n*100)/100===n,"Use at most two decimal places.");
 const price = money.refine(n=>n>=0.01 && n<=10_000_000,"Enter a valid price.");
 const settingsSchema = z.object({
+  logo:z.string().max(34000).regex(/^$|^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/]+=*$/).optional(),
+  templates:z.object({Telugu:clean(500),Hindi:clean(500),English:clean(500)}).optional(),
   seller:clean(120).min(1),address:clean(300),phone:clean(80),gstin:clean(15).toUpperCase().regex(/^$|^[A-Z0-9]{15}$/,"Use 15 characters for GSTIN."),
   hsn:clean(8).regex(/^$|^\d{4,8}$/,"Use 4–8 digits for HSN."),demo:z.boolean(),inclusive:z.boolean(),
   rate:money.refine(n=>n<=100).nullable(),
@@ -24,10 +26,6 @@ const settingsSchema = z.object({
     .refine(rows=>rows.every((row,i)=>row.id===machines[i]?.id),"Check the catalog model order.")
 }).refine(s=>s.inclusive || s.rate!==null,"Set a GST rate for exclusive pricing.");
 const quoteFields = {settingsRevision:z.string().max(36).default(""),split:z.enum(["local","interstate","pending"]).default("pending")};
-async function readSettings(db:D1Database,owner:string) {
-  const row=await db.prepare("SELECT revision,settings FROM quote_settings WHERE owner=?").bind(owner).first<{revision:string;settings:string}>();
-  return {settings:row ? JSON.parse(row.settings) as Settings : defaults,settingsRevision:row?.revision??""};
-}
 const uuid = z.string().uuid();
 const leadFields = {
   name: clean(100).min(1, "Enter the customer name."),
@@ -60,29 +58,13 @@ function reply(body: object, status = 200) {
   return Response.json(body, { status, headers });
 }
 
-export async function GET() {
-  const user = await getChatGPTUser();
+export async function GET(request:Request) {
+  const user = await currentUser(request);
   if (!user) return reply({ error: "Sign in to open your CRM." }, 401);
   const db = env.DB;
   if (!db) return reply({ error: "The CRM database is unavailable." }, 503);
   try {
-    const [leads, quotes, activity, scheduled] = await db.batch<Record<string, unknown>>([
-      db.prepare(`SELECT id, name, phone, source, location, language, interest, notes, stage, lost_reason AS lostReason, quote_sent_at AS quoteSentAt, due, due_time AS dueTime, next_action AS nextAction,
-        first_reply AS firstReply, campaign, content_url AS contentUrl, created, updated, revision
-        FROM leads WHERE owner = ? ORDER BY updated DESC`).bind(user.userId),
-      db.prepare(`SELECT id, lead_id AS leadId, customer, phone, location, machine, quantity,
-        unit_price AS unitPrice, snapshot, catalog_prices AS catalogPrices, terms, created FROM quotes WHERE owner = ? ORDER BY created DESC`).bind(user.userId),
-      db.prepare(`SELECT id, lead_id AS leadId, kind, note, due, created
-        FROM activity WHERE owner = ? ORDER BY created DESC`).bind(user.userId),
-      db.prepare(`SELECT id, lead_id AS leadId, quote_id AS quoteId, scheduled_at AS scheduledAt, message, status, revision,
-        approved_at AS approvedAt, approved_phone AS approvedPhone
-        FROM scheduled_followups WHERE owner = ? ORDER BY scheduled_at`).bind(user.userId),
-    ]);
-    const records = quotes.results.map(quote => ({ ...quote,
-      snapshot: typeof quote.snapshot === "string" ? JSON.parse(quote.snapshot) : null,
-      catalogPrices: typeof quote.catalogPrices === "string" ? JSON.parse(quote.catalogPrices) : null,
-    }));
-    return reply({ ...await readSettings(db,user.userId), leads: leads.results, quotes: records, activity: activity.results, scheduled: scheduled.results });
+    return reply(await readWorkspace(db,user.userId));
   } catch {
     console.error("CRM database read failed.");
     return reply({ error: "Could not load the CRM. Please retry." }, 500);
@@ -90,7 +72,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const user = await getChatGPTUser();
+  if(!safeWrite(request)) return Response.json({error:"Unsupported request."},{status:403});
+  const user = await currentUser(request);
   if (!user) return reply({ error: "Sign in to open your CRM." }, 401);
   // JSON-only mutations use the browser's same-origin policy. No cross-origin requests are enabled.
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json" ||
@@ -102,7 +85,7 @@ export async function POST(request: Request) {
   let raw: unknown;
   try {
     const body = await request.text();
-    if (body.length > 10_000) return reply({ error: "This entry is too large." }, 413);
+    if (body.length > 48_000) return reply({ error: "This entry is too large." }, 413);
     raw = JSON.parse(body);
   } catch {
     return reply({ error: "Enter valid form values." }, 400);
@@ -114,6 +97,8 @@ export async function POST(request: Request) {
   const parsed = write.safeParse(raw);
   if (!parsed.success) return reply({ error: parsed.error.issues[0].message }, 400);
   const input = parsed.data;
+  if (user.role!=="owner" && (input.action==="settings" || input.action==="approveSchedule"))
+    return reply({error:"Owner access required."},403);
   const owner = user.userId;
   const now = new Date().toISOString();
   const revision = crypto.randomUUID();
@@ -121,7 +106,6 @@ export async function POST(request: Request) {
 
   try {
     if (input.action === "settings") {
-      // Each authenticated identity owns its isolated workspace. Never accept an owner from the client.
       const value=JSON.stringify(input.settings);
       const result=input.settingsRevision
         ? await db.prepare("UPDATE quote_settings SET settings=?,revision=? WHERE owner=? AND revision=?")
@@ -152,6 +136,9 @@ export async function POST(request: Request) {
       const full = input.action === "catalogQuote";
       const {settings,settingsRevision}=await readSettings(db,owner);
       if (settingsRevision!==input.settingsRevision) return reply({error:"Catalog or terms changed. Reload to review the new settings."},409);
+      if (user.role!=="owner" && (full ? settings.models.some((m,i)=>input.prices[i]!==m.price)
+        : settings.models.find(m=>m.id===input.machine)?.price!==input.unitPrice))
+        return reply({error:"Staff must use the saved catalog price."},403);
       let frozen;
       try {
         frozen=full ? snapshot(settings,{machine:"catalog",quantity:1,unitPrice:0,discount:0,split:input.split},input.prices)

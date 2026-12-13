@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { getChatGPTUser } from "../../../chatgpt-auth";
+import { currentUser } from "../../../auth";
 
 export const dynamic = "force-dynamic";
 const headers = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"};
 
 export async function GET(request: Request) {
-  const user = await getChatGPTUser();
+  const user = await currentUser(request);
   if (!user) return new Response("Sign in to open the CRM.", {status: 401, headers});
   const id = z.string().uuid().safeParse(new URL(request.url).searchParams.get("followup"));
   if (!id.success) return new Response("Choose a follow-up from the CRM.", {status: 400, headers});

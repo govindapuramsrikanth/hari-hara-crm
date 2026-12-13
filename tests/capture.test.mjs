@@ -32,3 +32,9 @@ test("one-line pasted enquiry",()=>{
   assert.equal(lead.phone,"9000000001");
   assert.equal(lead.location,"Pune");
 });
+test("demo import has 15 distinct valid contacts",()=>{
+  const rows=csvLeads(readFileSync(new URL("../examples/demo.csv",import.meta.url),"utf8"));
+  assert.equal(rows.length,15);
+  assert.equal(new Set(rows.map(r=>normalizePhone(r.phone))).size,15);
+  for(const row of rows)assert.ok(!invalidReason(row,["Justdial","WhatsApp","Website","Referral"],["English","Telugu","Hindi"]));
+});

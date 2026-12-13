@@ -82,3 +82,21 @@ export const quoteSettings = sqliteTable("quote_settings", {
   revision: text().notNull(),
   settings: text().notNull(),
 });
+
+export const accounts = sqliteTable("accounts", {
+  id:text().primaryKey(),
+  workspace:text().notNull(),
+  email:text().notNull().unique(),
+  role:text().notNull(),
+  salt:text().notNull(),
+  digest:text().notNull(),
+  active:integer().notNull().default(1),
+  failures:integer().notNull().default(0),
+  blockedUntil:integer("blocked_until").notNull().default(0),
+});
+
+export const sessions = sqliteTable("sessions", {
+  tokenHash:text("token_hash").primaryKey(),
+  accountId:text("account_id").notNull().references(()=>accounts.id),
+  expires:integer().notNull(),
+});

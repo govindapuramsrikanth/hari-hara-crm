@@ -3,6 +3,7 @@ export type Terms = {
   validity:string; warranty:string; delivery:string; advance:string; balance:string; service:string;
 };
 export type Settings = Terms & {
+  logo?:string; templates?: Record<"English"|"Hindi"|"Telugu",string>;
   demo:boolean; inclusive:boolean; rate:number|null;
   models:{id:string;name:string;price:number}[];
 };

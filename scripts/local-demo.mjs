@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
@@ -11,6 +11,9 @@ const worker = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
 const db = worker.d1_databases.find(d => d.binding === "DB");
 db.database_name = "hari-hara-local-demo";
 db.migrations_dir = "../../drizzle";
+worker.vars = {...worker.vars, CRM_LOCAL_SETUP:"1"};
+mkdirSync(".wrangler",{recursive:true});
+const state = process.env.CRM_TEST_DB==="1" ? mkdtempSync(".wrangler/verification-") : ".wrangler/demo";
 worker.main = "demo.js";
 writeFileSync(config, JSON.stringify(worker));
 writeFileSync("dist/server/demo.js", `
@@ -23,10 +26,7 @@ export default {
         request.headers.get("sec-fetch-site") === "cross-site") {
       return new Response("Local demo only", { status: 403 });
     }
-    const local = new Request(request);
-    local.headers.set("oai-authenticated-user-id", "local-demo");
-    local.headers.set("oai-authenticated-user-email", "demo@example.invalid");
-    return app.fetch(local, env, ctx);
+    return app.fetch(request, env, ctx);
   }
 };
 `);
@@ -34,7 +34,7 @@ export default {
 function wrangler(...args) {
   const result = spawnSync(process.execPath, [
     "--import", "./scripts/sites-env.mjs", "./node_modules/wrangler/bin/wrangler.js",
-    ...args, "--config", config, "--local", "--persist-to", ".wrangler/demo"
+    ...args, "--config", config, "--local", "--persist-to", state
   ], { stdio: "inherit" });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);

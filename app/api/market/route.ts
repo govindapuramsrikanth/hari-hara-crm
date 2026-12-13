@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { getChatGPTUser } from "../../chatgpt-auth";
+import { currentUser, safeWrite } from "../../auth";
 import { indiaDay } from "../../crm-model";
 import { insightMetrics, monday, ownProfile, publicMetrics, secureLink, starterProfiles } from "../../market-model";
 
@@ -29,9 +29,10 @@ function json(value: object, status = 200) {
   return Response.json(value, {status, headers: {"Cache-Control": "private, no-store"}});
 }
 
-export async function GET() {
-  const user = await getChatGPTUser();
+export async function GET(request:Request) {
+  const user = await currentUser(request);
   if (!user) return json({error: "Sign in to view Market & Social."}, 401);
+  if(user.role!=="owner") return json({error:"Owner access required."},403);
   const db = env.DB;
   if (!db) return json({error: "The CRM database is unavailable."}, 503);
 
@@ -58,8 +59,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const user = await getChatGPTUser();
+  if(!safeWrite(request)) return Response.json({error:"Unsupported request."},{status:403});
+  const user = await currentUser(request);
   if (!user) return json({error: "Sign in to edit Market & Social."}, 401);
+  if(user.role!=="owner") return json({error:"Owner access required."},403);
   const db = env.DB;
   if (!db) return json({error: "The CRM database is unavailable."}, 503);
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json" ||
