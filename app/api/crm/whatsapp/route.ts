@@ -17,6 +17,6 @@ export async function GET(request: Request) {
     WHERE s.id = ? AND s.owner = ? AND s.status = 'scheduled' AND s.approved_at IS NOT NULL
       AND s.approved_phone = l.phone AND l.stage NOT IN ('stop', 'lost', 'won')`)
     .bind(id.data, user.userId).first<{phone: string}>();
-  if (!lead) return new Response("Open this follow-up in the CRM and approve the current recipient first.", {status: 403, headers});
+  if (!lead || !/^[6-9]\d{9}$/.test(lead.phone)) return new Response("Open this follow-up in the CRM and approve the current recipient first.", {status: 403, headers});
   return new Response(null, {status: 303, headers: {...headers, Location: `https://wa.me/91${lead.phone}`}});
 }

@@ -3,18 +3,19 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ChartNoAxesCombined, CalendarClock, Check, ChevronRight, ClipboardList, Clock3,
-  FileText, LockKeyhole, MessageSquareText, Pencil, Plus, Search, Sprout, UserRound, UsersRound, X,
+  FileText, LockKeyhole, MessageSquareText, Pencil, Plus, Search, Sprout, Phone, UsersRound, X,
 } from "lucide-react";
+import { normalizePhone } from "./capture";
 import { LeadImport } from "./lead-import";
 import { machines } from "./catalog";
 import { MarketDashboard } from "./market-dashboard";
 import {
-  afterDays, businessPhones, closed, factoryAddress, indiaDay, languages, outcomes, quoteNumber,
+  buckets, dailyQueue, callbackAt, callbackLabel, timing, afterDays, businessPhones, closed, factoryAddress, indiaDay, languages, outcomes, quoteNumber,
   reasons, rupees, scheduleParts, showDate, showSchedule, sources, stages,
   type Lead, type Quote, type ScheduledFollowup, type Stage, type Workspace,
 } from "./crm-model";
 
-type View = "Leads" | "Follow-ups" | "Quotations" | "Market & Social";
+type View = "Today" | "Leads" | "Follow-ups" | "Quotations" | "Market & Social";
 type Modal =
   | { type: "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
   | { type: "schedule"; lead: Lead; quoteId?: string; scheduled?: ScheduledFollowup }
@@ -22,7 +23,7 @@ type Modal =
   | { type: "preview"; quote: Quote; scheduled?: ScheduledFollowup };
 
 const navigation = [
-  {name: "Leads", icon: UsersRound}, {name: "Follow-ups", icon: CalendarClock},
+  {name:"Today", icon:Clock3}, {name: "Leads", icon: UsersRound}, {name: "Follow-ups", icon: CalendarClock},
   {name: "Quotations", icon: FileText}, {name: "Market & Social", icon: ChartNoAxesCombined},
 ] as const;
 const emptyWorkspace: Workspace = {leads: [], quotes: [], activity: [], scheduled: []};
@@ -30,7 +31,17 @@ const findMachine = (id?: string) => machines.find(machine => machine.id === id)
 const quotationTitle = (quote: Quote) => quote.catalogPrices ? "All machines" : findMachine(quote.machine)?.name ?? "Machine quotation";
 const quotationAmount = (quote: Quote) => quote.catalogPrices ? "Prices by model" : rupees(quote.quantity * quote.unitPrice);
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase();
-const dueLabel = (date: string, today: string) => date < today ? "Overdue" : date === today ? "Due today" : "Upcoming";
+function ContactActions({lead, navigate, scheduled}: {lead:Lead; navigate:(modal:Modal)=>void; scheduled?:ScheduledFollowup}) {
+  const phone = normalizePhone(lead.phone || "");
+  if (closed(lead.stage)) return null;
+  return <div className="contact-actions">
+    {/^[6-9]\d{9}$/.test(phone) ? <>
+      <a href={"tel:+91"+phone}><Phone size={14}/>Call</a>
+      <button onClick={()=>navigate(scheduled ? {type:"scheduled",lead,scheduled} : {type:"draft",lead})}><WhatsAppIcon/>WhatsApp</button>
+    </> : <button onClick={()=>navigate({type:"lead",lead})}>{phone?"Fix invalid number":"Add phone"}</button>}
+    <button onClick={()=>navigate({type:"followup",lead})}>Log outcome</button>
+  </div>;
+}
 
 function WhatsAppIcon({size = 16}: {size?: number}) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
@@ -41,7 +52,7 @@ function WhatsAppIcon({size = 16}: {size?: number}) {
 
 const approved = (entry: ScheduledFollowup, lead: Lead) => Boolean(entry.approvedAt && entry.approvedPhone === lead.phone);
 function followupStatus(entry: ScheduledFollowup, lead: Lead, now: string) {
-  if (entry.scheduledAt <= now) return approved(entry, lead) ? "Due to send" : "Due · review needed";
+  if (entry.scheduledAt < now) return approved(entry, lead) ? "Overdue · approved" : "Overdue · review needed";
   return approved(entry, lead) ? "Approved" : "Needs approval";
 }
 
@@ -74,7 +85,7 @@ async function request<T>(method = "GET", body?: object): Promise<T> {
 
 export function Crm() {
   const [data, setData] = useState(emptyWorkspace);
-  const [view, setView] = useState<View>("Leads");
+  const [view, setView] = useState<View>("Today");
   const [modal, setModal] = useState<Modal | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Stage | "all">("all");
@@ -118,12 +129,12 @@ export function Crm() {
   const today = indiaDay(clock);
   const now = clock.toISOString();
   const worklist = data.leads.filter(lead => lead.due && !closed(lead.stage))
-    .sort((a, b) => a.due!.localeCompare(b.due!) || a.name.localeCompare(b.name));
-  const due = worklist.filter(lead => lead.due! <= today);
+    .sort((a, b) => callbackAt(a).localeCompare(callbackAt(b)) || a.name.localeCompare(b.name));
+  const queue = view === "Today" ? dailyQueue(data,clock) : [];
   const scheduled = data.scheduled.flatMap(entry => {
     const lead = data.leads.find(item => item.id === entry.leadId);
     const quote = data.quotes.find(item => item.id === entry.quoteId);
-    return lead && quote && entry.status === "scheduled" ? [{entry, lead, quote}] : [];
+    return lead && !closed(lead.stage) && quote && entry.status === "scheduled" ? [{entry, lead, quote}] : [];
   });
   const visibleLeads = data.leads.filter(lead => {
     const query = search.trim().toLocaleLowerCase();
@@ -140,19 +151,8 @@ export function Crm() {
 
   const openLead = (lead: Lead) => setModal({type: "details", lead});
   const addLead = () => setModal({type: "lead"});
-  const counters = [
-    {label: "Total leads", number: data.leads.length, icon: UsersRound, tone: "green", detail: "All customer inquiries",
-      action: () => {setFilter("all"); setSearch(""); changeView("Leads");}},
-    {label: "New inquiries", number: data.leads.filter(lead => lead.stage === "new").length,
-      icon: UserRound, tone: "blue", detail: "Ready for a first reply",
-      action: () => {setFilter("new"); setSearch(""); changeView("Leads");}},
-    {label: "Follow-ups due", number: due.length + scheduled.filter(({entry}) => entry.scheduledAt <= now).length,
-      icon: CalendarClock, tone: "amber", detail: "Calls and quotation follow-ups",
-      action: () => changeView("Follow-ups")},
-    {label: "Saved quotations", number: data.quotes.length, icon: FileText, tone: "purple", detail: "Ready to view or print",
-      action: () => changeView("Quotations")},
-  ];
   const pageCopy = {
+    Today: {title:"Today", subtitle:"Start with overdue work. Each buyer appears once, with their earliest task first."},
     Leads: {title: "Lead inbox", subtitle: "Manage sugarcane machine inquiries from first contact to sale."},
     "Follow-ups": {title: "Follow-up worklist", subtitle: "See which quotes are due to send and track upcoming calls."},
     Quotations: {title: "Quotations", subtitle: "Review full-catalog and individual machine quotations."},
@@ -185,19 +185,32 @@ export function Crm() {
               <button className="button secondary" onClick={()=>setModal({type:"import"})}>Import leads</button>
             </div>
           </div>
-          {view !== "Market & Social" && <div className="metrics">
-            {counters.map(({label, number, icon: Icon, tone, detail, action}) => <button type="button" className="metric panel" key={label} onClick={action}>
-              <span className={`metric-icon ${tone}`}><Icon size={19} aria-hidden /></span>
-              <span className="metric-label">{label}</span>
-              <strong>{loading || loadError ? "—" : number}</strong>
-              <small>{detail}</small>
-            </button>)}
-          </div>}
-
           {notice && <p className="notice success" role="status"><Check size={17} aria-hidden />{notice}<button className="icon-button" aria-label="Dismiss status" onClick={() => setNotice("")}><X size={16} /></button></p>}
           {loadError && <p className="notice error" role="alert">{loadError}<button className="button secondary small" onClick={load}>Retry</button></p>}
 
           {view === "Market & Social" && <MarketDashboard data={data} today={today} crmReady={!loading && !loadError} />}
+
+          {view === "Today" && (loading ? <p className="loading">Loading today’s work…</p> : !loadError &&
+            <div className="daily">
+              {buckets.map(group=>{
+                const items = queue.filter(row=>row.group===group);
+                return <section key={group} className="panel day-section">
+                  <h2><span className={group==="Overdue"?"due-label overdue":"due-label"}>{group}</span> {items.length}</h2>
+                  {!items.length && <p className="day-empty">{group==="Overdue"?"Nothing overdue.":group==="Due Today"?"No more tasks due today.":"No buyers waiting for first contact."}</p>}
+                  {items.map(({lead,age,tasks,untouched})=><article key={lead.id}>
+                    <div>
+                      <button className="text-button" onClick={()=>openLead(lead)}>{lead.name}</button>
+                      <small>{lead.source} · {age} · {stages[lead.stage]}</small>
+                      {untouched && <p>No contact attempt recorded</p>}
+                      {tasks.map(task=>task.scheduled ?
+                        <button className="text-button task-link" key={task.scheduled.id} onClick={()=>setModal({type:"scheduled",lead,scheduled:task.scheduled!})}>Review {task.label}</button>
+                        : <p key="callback">{task.label}</p>)}
+                    </div>
+                    <ContactActions lead={lead} navigate={setModal} scheduled={tasks[0]?.scheduled}/>
+                  </article>)}
+                </section>;
+              })}
+            </div>)}
 
           {view === "Leads" && <div className="lead-grid">
             <section className="panel inbox">
@@ -213,9 +226,9 @@ export function Crm() {
                 <div className="table-wrap">
                   <table><thead><tr><th>Customer</th><th>Source</th><th>Status</th><th>Next action</th><th><span className="sr-only">Details</span></th></tr></thead>
                     <tbody>{visibleLeads.map(lead => <tr key={lead.id}>
-                      <td><button type="button" className="customer-link" onClick={() => openLead(lead)}><span className="avatar">{initials(lead.name)}</span><span><strong>{lead.name}</strong><small>+91 {lead.phone}</small></span></button></td>
+                      <td><button type="button" className="customer-link" onClick={() => openLead(lead)}><span className="avatar">{initials(lead.name)}</span><span><strong>{lead.name}</strong><small>{lead.phone ? "+91 "+lead.phone : "Missing number"}</small></span></button><ContactActions lead={lead} navigate={setModal}/></td>
                       <td>{lead.source}</td><td><Status stage={lead.stage} /></td>
-                      <td>{lead.due ? showDate(lead.due) : "—"}</td>
+                      <td>{lead.due ? callbackLabel(lead) : "—"}</td>
                       <td><button className="icon-button" aria-label={`Open details for ${lead.name}`} onClick={() => openLead(lead)}><ChevronRight size={18} /></button></td>
                     </tr>)}</tbody>
                   </table>
@@ -230,10 +243,10 @@ export function Crm() {
               <section className="panel follow-card">
                 <div className="panel-heading"><div><h2>Next follow-ups</h2><p>Quotation messages and callbacks</p></div><span className="metric-icon amber"><CalendarClock size={18} /></span></div>
                 {!!scheduled.length && <ul className="mini-list">{scheduled.slice(0, 3).map(({entry, lead}) => <li key={entry.id}>
-                  <button onClick={() => setModal({type: "scheduled", lead, scheduled: entry})}><span><strong>{lead.name}</strong><small>{showSchedule(entry.scheduledAt)}</small></span><span className={`due-label ${entry.scheduledAt <= now ? "overdue" : ""}`}>{followupStatus(entry, lead, now)}</span></button>
+                  <button onClick={() => setModal({type: "scheduled", lead, scheduled: entry})}><span><strong>{lead.name}</strong><small>{showSchedule(entry.scheduledAt)}</small></span><span className={`due-label ${entry.scheduledAt < now ? "overdue" : ""}`}>{followupStatus(entry, lead, now)}</span></button>
                 </li>)}</ul>}
                 {worklist.length ? <ul className="mini-list">{worklist.slice(0, Math.max(0, 3 - scheduled.length)).map(lead => <li key={lead.id}>
-                  <button onClick={() => setModal({type: "followup", lead})}><span><strong>{lead.name}</strong><small>{showDate(lead.due!)}</small></span><span className={`due-label ${lead.due! < today ? "overdue" : ""}`}>{dueLabel(lead.due!, today)}</span></button>
+                  <button onClick={() => setModal({type: "followup", lead})}><span><strong>{lead.name}</strong><small>{callbackLabel(lead)}</small></span><span className={`due-label ${callbackAt(lead) < now ? "overdue" : ""}`}>{timing(callbackAt(lead),clock)}</span></button>
                 </li>)}</ul> : !scheduled.length && <p className="rail-message">{loading ? "Loading follow-ups…" : "No follow-ups scheduled."}</p>}
                 <button className="text-button rail-link" onClick={() => changeView("Follow-ups")}>View follow-up worklist <ChevronRight size={16} /></button>
               </section>
@@ -251,19 +264,19 @@ export function Crm() {
             {loading ? <p className="loading">Loading quotation follow-ups…</p> : !loadError && (scheduled.length ?
               <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Quotation</th><th>Scheduled time</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
                 <tbody>{scheduled.map(({entry, lead, quote}) => <tr key={entry.id}>
-                  <td><button className="customer-link" onClick={() => openLead(lead)}><strong>{lead.name}</strong></button></td>
+                  <td><button className="customer-link" onClick={() => openLead(lead)}><strong>{lead.name}</strong></button><ContactActions lead={lead} navigate={setModal} scheduled={entry}/></td>
                   <td>{quotationTitle(quote)}</td><td>{showSchedule(entry.scheduledAt)}</td>
-                  <td><span className={`due-label ${entry.scheduledAt <= now ? "overdue" : ""}`}>{followupStatus(entry, lead, now)}</span></td>
+                  <td><span className={`due-label ${entry.scheduledAt < now ? "overdue" : ""}`}>{followupStatus(entry, lead, now)}</span></td>
                   <td><button className="button secondary small" onClick={() => setModal({type: "scheduled", lead, scheduled: entry})}><WhatsAppIcon /> Review follow-up</button></td>
                 </tr>)}</tbody></table></div> : <Empty icon={<MessageSquareText size={24} />} title="No quotation follow-ups" copy="Save a quotation and select Schedule follow-up." />)}
           </section><section className="panel">
             <div className="panel-heading"><div><h2>Scheduled callbacks</h2><p>Earliest next action first, in India time.</p></div></div>
             {loading ? <p className="loading">Loading callbacks…</p> : !loadError && (worklist.length ?
-              <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Next action</th><th>Timing</th><th>Outcome</th><th><span className="sr-only">Action</span></th></tr></thead>
+              <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Next action</th><th>Timing</th><th>Outcome</th></tr></thead>
                 <tbody>{worklist.map(lead => <tr key={lead.id}>
-                  <td><button className="customer-link" onClick={() => openLead(lead)}><span><strong>{lead.name}</strong><small>+91 {lead.phone}</small></span></button></td>
-                  <td>{showDate(lead.due!)}</td><td><span className={`due-label ${lead.due! < today ? "overdue" : ""}`}>{dueLabel(lead.due!, today)}</span></td>
-                  <td><Status stage={lead.stage} /></td><td><button className="button secondary small" onClick={() => setModal({type: "followup", lead})}>Log outcome</button></td>
+                  <td><button className="customer-link" onClick={() => openLead(lead)}><span><strong>{lead.name}</strong><small>{lead.phone ? "+91 "+lead.phone : "Missing number"}</small></span></button><ContactActions lead={lead} navigate={setModal}/></td>
+                  <td>{callbackLabel(lead)}</td><td><span className={`due-label ${callbackAt(lead) < now ? "overdue" : ""}`}>{timing(callbackAt(lead),clock)}</span></td>
+                  <td><Status stage={lead.stage} /></td>
                 </tr>)}</tbody></table></div> : <Empty icon={<CalendarClock size={24} />} title="No callbacks scheduled" copy="Open a lead to record a first reply or choose a next action date." />)}
           </section></div>}
 
@@ -324,7 +337,7 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
   const quoteLead = modal.type === "preview" ? data.leads.find(item => item.id === modal.quote.leadId) : undefined;
   const title = {
     import: "Import leads", lead: lead ? "Edit customer details" : "Quick Add",
-    details: "Customer details", followup: "Log follow-up", draft: "Customer reply draft",
+    details: "Customer details", followup: "Log outcome", draft: "Customer reply draft",
     quote: "New quotation", preview: "Quotation preview", schedule: "Schedule follow-up", scheduled: "Scheduled quotation follow-up",
   }[modal.type];
 
@@ -410,14 +423,14 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
         </dd></div>}
         <div><dt>Preferred language</dt><dd>{lead.language}</dd></div>
         <div><dt>Machine interest</dt><dd>{findMachine(lead.interest)?.name ?? "Undecided"}</dd></div>
-        <div><dt>Next action</dt><dd>{lead.due ? showDate(lead.due) : "None scheduled"}</dd></div>
+        <div><dt>Next action</dt><dd>{lead.due ? callbackLabel(lead) : "None scheduled"}</dd></div>
         <div><dt>First reply</dt><dd>{lead.firstReply ? showDate(lead.firstReply) : "Not recorded"}</dd></div>
       </dl>
       {lead.notes && <div className="text-panel"><h3>Customer notes</h3><p>{lead.notes}</p></div>}
       <div className="profile-actions">
         <button className="button secondary small" onClick={() => navigate({type: "lead", lead})}><Pencil size={15} /> Edit details</button>
-        <button className="button secondary small" onClick={() => navigate({type: "followup", lead})}><CalendarClock size={16} /> Log follow-up</button>
-        {!closed(lead.stage) && <button className="button secondary small" onClick={() => navigate({type: "draft", lead})}><MessageSquareText size={16} /> Reply draft</button>}
+        <ContactActions lead={lead} navigate={navigate}/>
+        {closed(lead.stage) && <button className="button secondary small" onClick={()=>navigate({type:"followup",lead})}>Update outcome</button>}
         {!closed(lead.stage) && !!leadQuotes.length && <button className="button secondary small" onClick={() => navigate({type: "schedule", lead})}><WhatsAppIcon /> Schedule WhatsApp follow-up</button>}
         {lead.stage !== "stop" && <button className="button primary small" onClick={() => navigate({type: "quote", lead})}><Plus size={16} /> New quotation</button>}
       </div>
@@ -430,10 +443,15 @@ function CrmDialog({modal, data, refresh, close, navigate, saved}: DialogProps) 
           const quote = leadQuotes.find(item => item.id === entry.quoteId);
           return <li key={entry.id}><button className="text-button" onClick={() => navigate({type: "scheduled", lead, scheduled: entry})}>{showSchedule(entry.scheduledAt)}</button> <span>{quote && quotationTitle(quote)}</span></li>;
         })}</ul></>}
-        <h3>Follow-up history</h3>
-        {data.activity.some(entry => entry.leadId === lead.id) ? <ul className="history">{data.activity.filter(entry => entry.leadId === lead.id).map(entry =>
-          <li key={entry.id}><strong>{entry.kind}</strong><small>{showDate(entry.created)}{entry.due ? ` · Next action ${showDate(entry.due)}` : ""}</small>{entry.note && <p>{entry.note}</p>}</li>
-        )}</ul> : <p>No activity recorded.</p>}
+        <h3>Timeline</h3>
+        <ul className="history">{[
+          {id:lead.id,created:lead.created,title:"Enquiry · "+lead.source,note:""},
+          ...leadQuotes.map(q=>({id:q.id,created:q.created,title:"Quotation "+quoteNumber(q.id),note:quotationTitle(q)+" · "+quotationAmount(q)})),
+          ...data.activity.filter(a=>a.leadId===lead.id).map(a=>({id:a.id,created:a.created,title:a.kind,
+            note:[a.note,a.due && "Next action "+showDate(a.due)].filter(Boolean).join(" · ")}))
+        ].sort((a,b)=>b.created.localeCompare(a.created)).map(event=>
+          <li key={event.id}><strong>{event.title}</strong><small>{showSchedule(event.created)}</small>{event.note && <p>{event.note}</p>}</li>
+        )}</ul>
       </div>
     </div>}
 
@@ -466,21 +484,25 @@ type FormActions = (label: string) => ReactNode;
 type Save = (values: object) => void;
 
 function FollowupForm({lead, save, actions}: {lead: Lead; save: Save; actions: FormActions}) {
+  const [date,setDate] = useState(lead.due && lead.due >= indiaDay() ? lead.due : "");
   const [stage, setStage] = useState<Exclude<Stage, "new">>(lead.stage === "new" ? "waiting" : lead.stage);
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    save({stage, due: fields.get("due") ?? "", reason: fields.get("reason") ?? "", note: fields.get("note")});
+    save({stage, channel:fields.get("channel"),nextAction:fields.get("nextAction") ?? "Call",dueTime:fields.get("dueTime") ?? "", due: fields.get("due") ?? "", reason: fields.get("reason") ?? "", note: fields.get("note")});
   }
   return <form onSubmit={handleSubmit}>
     <div className="dialog-body form-grid">
       <p className="form-context span-full">{lead.name} · +91 {lead.phone}</p>
-      {!closed(lead.stage) && <section className="text-panel span-full"><h3>Callback script</h3><p lang="te">నమస్తే {lead.name} గారు! హరి హర మెషినరీ నుంచి మాట్లాడుతున్నాను. మీకు పంపిన మెషిన్ల వివరాలు చూశారా? ఏ మెషిన్ గురించి తెలుసుకోవాలనుకుంటున్నారు?</p></section>}
+      <label>Contact method<select name="channel"><option>Call</option><option>WhatsApp</option></select></label>
       <label>Customer outcome<select value={stage} onChange={event => setStage(event.target.value as typeof stage)}>{outcomes.map(value => <option key={value} value={value}>{stages[value]}</option>)}</select></label>
-      <label>Next action date<input name="due" type="date" defaultValue={lead.due ?? ""} min="1900-01-01" max="2199-12-31"
+      {!closed(stage) && <label>Next action<select name="nextAction" defaultValue={lead.nextAction || "Call"}><option>Call</option><option>WhatsApp</option><option>Demo</option><option>Prepare quotation</option></select></label>}
+      <label>Next action date<input name="due" type="date" value={date} onChange={event=>setDate(event.target.value)} min="1900-01-01" max="2199-12-31"
         disabled={closed(stage)} required={stage === "revisit" || stage === "demo"} /></label>
+      {!closed(stage) && <label>Time (IST, optional)<input type="time" name="dueTime" disabled={!date} defaultValue={lead.due && callbackAt(lead)>new Date().toISOString() ? lead.dueTime ?? "" : ""}/></label>}
+      {!closed(stage) && <small className="span-full">Leave the date and time empty to clear the callback. Date-only tasks stay due until midnight IST.</small>}
       {stage === "lost" && <label className="span-full">Reason<select name="reason" required defaultValue=""><option value="">Choose a reason</option>{reasons.map(reason => <option key={reason}>{reason}</option>)}</select></label>}
-      <label className="span-full">Call note<textarea name="note" rows={3} maxLength={1500} placeholder="What did the customer say?" /></label>
+      <label className="span-full">Outcome notes<textarea name="note" rows={3} maxLength={1500} placeholder="What did the customer say?" /></label>
     </div>
     {actions("Save outcome")}
   </form>;
@@ -495,22 +517,26 @@ function draftText(name: string, language: string, quote?: Quote, machineId?: st
   const model = machine && amount && (language === "Telugu"
     ? `మీరు అడిగిన ${machine.name} చెరకు జ్యూస్ మెషిన్ ${quote ? "కొటేషన్ మొత్తం" : "ధర"} ${rupees(amount)}. ఈ ధరలో GST కలిపి ఉంది.`
     : `The ${quote ? "quotation total" : "price"} for the ${machine.name} sugarcane juice machine is ${rupees(amount)}, including GST.`);
+  if (language === "Hindi") return [
+    "नमस्ते " + name + " जी! हरि हर मशीनरी में आपका स्वागत है।",
+    quote?.catalogPrices ? "कृपया संलग्न कोटेशन में मशीनों के मॉडल और कीमतें देखें।" :
+    machine && amount ? machine.name + " गन्ने की जूस मशीन की कीमत " + rupees(amount) + " है, जिसमें जीएसटी शामिल है।" :
+    "आप किस गन्ने की जूस मशीन की जानकारी चाहते हैं?"
+  ].join("\n");
   if (language === "Telugu") return [
     `నమస్తే ${name} గారు! హరి హర మెషినరీకి స్వాగతం.`,
     catalog || model || "మా చెరకు జ్యూస్ మెషిన్ల మోడల్స్, ధరలు తెలుసుకోవడానికి మీకు కావాల్సిన మెషిన్ గురించి చెప్పండి.",
-    "మాతో మాట్లాడటానికి: [Business phone pending]",
   ].join("\n");
   return [
     `Hello ${name}, thank you for contacting Hari Hara Machinery.`,
     catalog || model || "Please tell us which sugarcane juice machine you are interested in so we can share the details.",
-    "Contact us at [Business phone pending].",
   ].join("\n");
 }
 
 function DraftForm({lead, quotes, record, busy, feedback}: {
   lead: Lead; quotes: Quote[]; record: () => void; busy: boolean; feedback: ReactNode;
 }) {
-  const [language, setLanguage] = useState(lead.language === "English" ? "English" : "Telugu");
+  const [language, setLanguage] = useState(["Hindi","Telugu"].includes(lead.language) ? lead.language : "English");
   const [reference, setReference] = useState("");
   const [message, setMessage] = useState(() => draftText(lead.name, language, undefined, lead.interest));
   const [copied, setCopied] = useState("");
@@ -537,33 +563,30 @@ function DraftForm({lead, quotes, record, busy, feedback}: {
   return <>
     <div className="dialog-body form-grid">
       <p className="form-context span-full">Prepare a message for {lead.name}. Record the first reply after you send it yourself.</p>
-      <label>Draft language<select value={language} onChange={event => updateDraft(event.target.value, reference)}><option>Telugu</option><option>English</option></select></label>
+      <label>Draft language<select value={language} onChange={event => updateDraft(event.target.value, reference)}><option>Telugu</option><option>Hindi</option><option>English</option></select></label>
       <label>Quotation reference<select value={reference} onChange={event => updateDraft(language, event.target.value)}>
         <option value="">{lead.interest ? "Use machine interest" : "General inquiry"}</option>
         {quotes.map(quote => <option key={quote.id} value={quote.id}>{quoteNumber(quote.id)} · {quotationTitle(quote)}</option>)}
       </select></label>
-      <label className="span-full">Greeting and machine details<textarea lang={language === "Telugu" ? "te" : "en"} rows={4} value={message} onChange={event => setMessage(event.target.value)} /></label>
+      <label className="span-full">Greeting and machine details<textarea lang={language === "Telugu" ? "te" : language === "Hindi" ? "hi" : "en"} rows={4} value={message} onChange={event => setMessage(event.target.value)} /></label>
       <button className="button secondary small field-button span-full" onClick={() => copy(message, "Greeting")}>Copy greeting</button>
-      <label className="span-full">Factory location<textarea lang={language === "Telugu" ? "te" : "en"} rows={3} value={location} onChange={event => setLocation(event.target.value)} /></label>
-      <button className="button secondary small field-button span-full" onClick={() => copy(location, "Factory location")}>Copy location</button>
+      <p className="span-full form-context">Review the message before opening WhatsApp. Opening a draft does not record a send.</p>
+      {message.trim() && /^[6-9]\d{9}$/.test(normalizePhone(lead.phone)) &&
+        <a className="button whatsapp span-full" href={"https://wa.me/91"+normalizePhone(lead.phone)+"?text="+encodeURIComponent(message.trim())} target="_blank" rel="noreferrer"><WhatsAppIcon/>Open WhatsApp draft</a>}
+      {locationLink && !locationLink.startsWith("[") && <>
+      <label className="span-full">Factory location<textarea lang={language === "Telugu" ? "te" : language === "Hindi" ? "hi" : "en"} rows={3} value={location} onChange={event => setLocation(event.target.value)} /></label>
+      <button className="button secondary small field-button span-full" onClick={() => copy(location, "Factory location")}>Copy location</button></>}
       {copied && <p className="copy-status span-full" role="status">{copied}</p>}
     </div>
     <div className="form-actions">{feedback}<div>
-      <span className="form-tip">{lead.firstReply ? `First reply recorded on ${showDate(lead.firstReply)}` : "Schedules a callback two days later."}</span>
-      <button className="button primary" type="button" onClick={record} disabled={busy || !!lead.firstReply}>{busy ? "Recording…" : "Record first reply"}</button>
+      <span className="form-tip">{lead.firstReply ? `First reply recorded on ${showDate(lead.firstReply)}` : "Keeps the existing callback or schedules one in two days."}</span>
+      <button className="button primary" type="button" onClick={record} disabled={busy || !!lead.firstReply}>{busy ? "Recording…" : "I sent the first reply"}</button>
     </div></div>
   </>;
 }
 
 function scheduledMessage(lead: Lead, quote: Quote) {
-  if (quote.catalogPrices) return draftText(lead.name, lead.language === "English" ? "English" : "Telugu", quote);
-  const machine = quotationTitle(quote);
-  const total = quotationAmount(quote);
-  return lead.language === "English"
-    ? `Hello ${lead.name}, here is the quotation for the ${machine} sugarcane juice machine you asked about. The total is ${total}, including GST. Let us know if you have any questions or would like a demo.
-Hari Hara Machinery · [Business phone pending]`
-    : `నమస్తే ${lead.name} గారు! మీరు అడిగిన ${machine} చెరకు జ్యూస్ మెషిన్ కొటేషన్ ఇది. GSTతో కలిపి మొత్తం ${total}. ఏమైనా సందేహాలు ఉన్నా, డెమో కావాలన్నా మాకు చెప్పండి.
-హరి హర మెషినరీ · [Business phone pending]`;
+  return draftText(lead.name, lead.language, quote);
 }
 
 function ScheduleForm({lead, quotes, selected, existing, save, actions}: {
@@ -607,7 +630,7 @@ function ScheduledDetails({lead, entry, quote, busy, feedback, navigate, approve
   navigate: (modal: Modal) => void; approve: () => void; finish: (status: "sent" | "cancelled") => void;
 }) {
   const [copyStatus, setCopyStatus] = useState("");
-  const canSend = approved(entry, lead);
+  const canSend = /^[6-9]\d{9}$/.test(lead.phone) && approved(entry, lead);
   async function copy() {
     try {
       await navigator.clipboard.writeText(entry.message);

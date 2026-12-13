@@ -14,6 +14,8 @@ export const leads = sqliteTable("leads", {
   notes: text().notNull(),
   stage: text().notNull(),
   due: text(),
+  dueTime: text("due_time"),
+  nextAction: text("next_action"),
   firstReply: text("first_reply"),
   created: text().notNull(),
   updated: text().notNull(),

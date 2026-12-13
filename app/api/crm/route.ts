@@ -32,6 +32,9 @@ const write = z.discriminatedUnion("action", [
   z.object({action: z.literal("approveSchedule"), id: uuid, scheduleId: uuid, scheduleRevision: uuid, phone: z.string().regex(/^[6-9]\d{9}$/)}),
   z.object({action: z.literal("reply"), id: z.string().uuid(), revision: z.string().uuid()}),
   z.object({action: z.literal("followup"), id: z.string().uuid(), revision: z.string().uuid(), stage: z.enum(outcomes),
+    channel: z.enum(["Call","WhatsApp"]).default("Call"),
+    nextAction: z.enum(["Call","WhatsApp","Demo","Prepare quotation"]).default("Call"),
+    dueTime: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/).default(""),
     due: z.union([z.literal(""), dateValue]), reason: z.union([z.literal(""), z.enum(reasons)]), note: clean(1500)}),
 ]);
 
@@ -47,7 +50,7 @@ export async function GET() {
   if (!db) return reply({ error: "The CRM database is unavailable." }, 503);
   try {
     const [leads, quotes, activity, scheduled] = await db.batch<Record<string, unknown>>([
-      db.prepare(`SELECT id, name, phone, source, location, language, interest, notes, stage, due,
+      db.prepare(`SELECT id, name, phone, source, location, language, interest, notes, stage, due, due_time AS dueTime, next_action AS nextAction,
         first_reply AS firstReply, campaign, content_url AS contentUrl, created, updated, revision
         FROM leads WHERE owner = ? ORDER BY updated DESC`).bind(user.userId),
       db.prepare(`SELECT id, lead_id AS leadId, customer, phone, location, machine, quantity,
@@ -136,16 +139,24 @@ export async function POST(request: Request) {
       if (scheduledAt <= now) return reply({ error: "Choose a future date and time in IST." }, 400);
       const eligible = `EXISTS (SELECT 1 FROM leads l JOIN quotes q ON q.lead_id = l.id AND q.owner = l.owner
         WHERE l.owner = ? AND l.id = ? AND q.id = ? AND l.stage NOT IN ('stop', 'lost', 'won'))`;
-      const result = input.scheduleRevision
-        ? await db.prepare(`UPDATE scheduled_followups SET quote_id = ?, scheduled_at = ?, message = ?, revision = ?,
+      const schedule = input.scheduleRevision
+        ? db.prepare(`UPDATE scheduled_followups SET quote_id = ?, scheduled_at = ?, message = ?, revision = ?,
               approved_at = NULL, approved_phone = NULL
             WHERE owner = ? AND lead_id = ? AND id = ? AND revision = ? AND status = 'scheduled' AND ${eligible}`)
           .bind(input.quoteId, scheduledAt, input.message, revision, owner, input.id, input.scheduleId, input.scheduleRevision,
-            owner, input.id, input.quoteId).run()
-        : await db.prepare(`INSERT INTO scheduled_followups (id, owner, lead_id, quote_id, scheduled_at, message, status, revision)
+            owner, input.id, input.quoteId)
+        : db.prepare(`INSERT INTO scheduled_followups (id, owner, lead_id, quote_id, scheduled_at, message, status, revision)
             SELECT ?, ?, ?, ?, ?, ?, 'scheduled', ? WHERE ${eligible} ON CONFLICT(id) DO NOTHING`)
           .bind(input.scheduleId, owner, input.id, input.quoteId, scheduledAt, input.message, revision,
-            owner, input.id, input.quoteId).run();
+            owner, input.id, input.quoteId);
+      const [result] = await db.batch([schedule,
+        db.prepare(`INSERT INTO activity (id, owner, lead_id, kind, note, created)
+          SELECT ?, owner, lead_id, ?, ?, ? FROM scheduled_followups
+          WHERE owner = ? AND lead_id = ? AND id = ? AND revision = ?`)
+          .bind(crypto.randomUUID(), input.scheduleRevision ? "Quotation follow-up rescheduled" : "Quotation follow-up scheduled",
+            "HH-" + input.quoteId.slice(0,8).toUpperCase() + " · " + input.date + " " + input.time + " IST",
+            now, owner, input.id, input.scheduleId, revision),
+      ]);
       if (result.meta.changes) return reply({ id: input.id, scheduleId: input.scheduleId });
       if (!input.scheduleRevision) {
         const existing = await db.prepare(`SELECT id FROM scheduled_followups WHERE owner = ? AND lead_id = ? AND id = ?
@@ -198,7 +209,7 @@ export async function POST(request: Request) {
     let kind: string;
     if (input.action === "reply") {
       due = afterDays(indiaDay(new Date(now)), 2);
-      kind = "First reply recorded";
+      kind = "WhatsApp · First reply recorded";
       note = "";
       update = db.prepare(`UPDATE leads SET first_reply = ?, stage = CASE WHEN stage = 'new' THEN 'waiting' ELSE stage END,
         due = COALESCE(due, ?), updated = ?, revision = ?
@@ -211,11 +222,12 @@ export async function POST(request: Request) {
         return reply({ error: "Choose a date for the next action." }, 400);
       }
       if (stage === "lost" && !input.reason) return reply({ error: "Choose a reason for closing this lead." }, 400);
-      kind = stages[stage];
-      note = [stage === "lost" ? input.reason : "", input.note].filter(Boolean).join(" · ");
-      update = db.prepare(`UPDATE leads SET stage = ?, due = ?, updated = ?, revision = ?
+      if (!closed(stage) && input.dueTime && !due) return reply({error:"Choose a date for the time."},400);
+      kind = input.channel + " · " + stages[stage];
+      note = [stage === "lost" ? input.reason : "", input.note, due ? "Next: " + input.nextAction + (input.dueTime ? " at " + input.dueTime + " IST" : "") : ""].filter(Boolean).join(" · ");
+      update = db.prepare(`UPDATE leads SET stage = ?, due = ?, due_time = ?, next_action = ?, updated = ?, revision = ?
         WHERE owner = ? AND id = ? AND revision = ?`)
-        .bind(stage, due, now, revision, owner, input.id, input.revision);
+        .bind(stage, due, due ? input.dueTime || null : null, due ? input.nextAction : null, now, revision, owner, input.id, input.revision);
     }
     // The new revision ties the activity to the successful update within one atomic batch.
     const changes = [update,

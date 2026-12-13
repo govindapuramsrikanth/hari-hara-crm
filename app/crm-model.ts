@@ -55,6 +55,7 @@ export type Lead = {
   id: string; name: string; phone: string; source: string; location: string;
   campaign: string | null; contentUrl: string | null;
   language: string; interest: string; notes: string; stage: Stage; due: string | null;
+  nextAction: string | null; dueTime: string | null;
   firstReply: string | null; created: string; updated: string; revision: string;
 };
 export type Quote = {
@@ -74,3 +75,45 @@ export type Workspace = { leads: Lead[]; quotes: Quote[]; activity: Activity[]; 
 export const quoteNumber = (id: string) => "HH-" + id.slice(0, 8).toUpperCase();
 export const factoryAddress = "[Factory address pending]";
 export const businessPhones = "[Business phone pending]";
+
+export function callbackAt(lead: Lead) {
+  // Legacy date-only callbacks remain due through the end of the India business day.
+  return new Date(lead.due + "T" + (lead.dueTime ? lead.dueTime + ":00" : "23:59:59.999") + "+05:30").toISOString();
+}
+export function callbackLabel(lead: Lead) {
+  return (lead.nextAction || "Call") + " · " + (lead.dueTime ? showSchedule(callbackAt(lead)) : showDate(lead.due!));
+}
+export function timing(at: string, now: Date) {
+  if (Date.parse(at) < now.getTime()) return "Overdue";
+  return indiaDay(new Date(at)) === indiaDay(now) ? "Due Today" : "Upcoming";
+}
+export const buckets = ["Overdue","Due Today","Untouched"] as const;
+type Task = {at:string; label:string; scheduled?: ScheduledFollowup};
+export function dailyQueue(data: Workspace, now: Date) {
+  const contacts = new Set(data.activity.filter(a =>
+    /^(Call|WhatsApp) · /.test(a.kind) || outcomes.some(stage => stages[stage] === a.kind)
+    || a.kind === "First reply recorded" || a.kind === "Quotation follow-up sent manually"
+  ).map(a=>a.leadId));
+  const pending = new Map<string,Task[]>();
+  for (const entry of data.scheduled) {
+    if (entry.status !== "scheduled") continue;
+    const tasks = pending.get(entry.leadId) ?? [];
+    tasks.push({at:entry.scheduledAt, label:"WhatsApp · "+quoteNumber(entry.quoteId)+" · "+showSchedule(entry.scheduledAt), scheduled:entry});
+    pending.set(entry.leadId,tasks);
+  }
+  const today = indiaDay(now);
+  return data.leads.flatMap(lead=>{
+    if (closed(lead.stage)) return [];
+    const untouched = !lead.firstReply && !contacts.has(lead.id);
+    const tasks = pending.get(lead.id) ?? [];
+    if (lead.due) tasks.push({at:callbackAt(lead),label:callbackLabel(lead)});
+    tasks.sort((a,b)=>a.at.localeCompare(b.at));
+    const next = tasks[0];
+    const priority = next ? timing(next.at,now) : "Upcoming";
+    if (priority === "Upcoming" && !untouched) return [];
+    const group: typeof buckets[number] = priority === "Upcoming" ? "Untouched" : priority;
+    const days = Math.max(0,(Date.parse(today)-Date.parse(indiaDay(new Date(lead.created))))/86400000);
+    const age = days ? days+" day"+(days===1?"":"s")+" old" : "Added today";
+    return [{lead,group,age,untouched,tasks,sortKey:group==="Untouched"?lead.created:next.at}];
+  }).sort((a,b)=>buckets.indexOf(a.group)-buckets.indexOf(b.group) || a.sortKey.localeCompare(b.sortKey));
+}

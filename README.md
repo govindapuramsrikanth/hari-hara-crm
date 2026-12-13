@@ -54,6 +54,26 @@ This is manual capture. No marketplace connection or messages are initiated.
 Run parser tests with `node --experimental-strip-types --test tests/capture.test.mjs`.
 If port 8787 is busy, set `$env:DEMO_PORT='8788'` before starting the demo.
 
+## Daily follow-ups
+
+**Today** groups active buyers by their earliest open task in Asia/Kolkata.
+Past times appear in Overdue, including earlier today. Callbacks without
+a time remain due through the end of their India calendar day. Each buyer
+appears once. If a buyer also needs first contact, the card says so.
+Future work stays in Follow-ups. Won, Lost and Do not contact are excluded.
+
+Use **Call** to launch the dialer or **WhatsApp** to review and edit a
+Telugu, Hindi or English draft. Opening a link never logs a contact.
+Confirm a first reply only after sending it yourself. Scheduled quotation
+messages retain their separate review and approval step.
+
+Use **Log outcome** to record the channel, outcome, notes and an optional
+next action with date and IST time. A new outcome replaces the prior callback.
+The timeline shows recorded activity and saved quotations. The local demo
+applies migration 0003 on startup, adding nullable time and action columns.
+
+Run all regression tests with `node --experimental-strip-types --test tests/*.test.mjs`.
+
 ## Vinext starter reference
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
