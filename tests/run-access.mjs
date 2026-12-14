@@ -52,7 +52,10 @@ globalThis.mockNotes=handler=>{
   provider=handler;
 };
 globalThis.fetch=async(url,init)=>{
-  if(new URL(url).hostname==="api.brevo.com") return mailHandler(JSON.parse(init.body));
+  if(new URL(url).hostname==="api.brevo.com"){
+    if(init.redirect!=="manual") throw Error("Workers must handle Brevo redirects manually");
+    return mailHandler(JSON.parse(init.body));
+  }
   if(new URL(url).hostname==="api.openai.com") return provider(JSON.parse(init.body));
   const request=new Request(url,init);
   return routes[new URL(url).pathname.split("/").pop()][request.method](request);

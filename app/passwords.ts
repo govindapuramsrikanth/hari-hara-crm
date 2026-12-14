@@ -15,7 +15,7 @@ const minute=60000;
 
 async function issue(db:D1Database,address:string){
   const code=random().slice(0,24), digest=await hash(code), now=Date.now();
-  const result=await db.prepare(`UPDATE accounts SET recovery_hash=?,recovery_sent=?,
+  const result=await db.prepare(`UPDATE accounts SET recovery_status='pending',recovery_hash=?,recovery_sent=?,
     recovery_count=CASE WHEN recovery_window IS NULL OR recovery_window<=? THEN 1 ELSE recovery_count+1 END,
     recovery_window=CASE WHEN recovery_window IS NULL OR recovery_window<=? THEN ? ELSE recovery_window END
     WHERE email=? AND active=1 AND role='owner'
@@ -23,17 +23,34 @@ async function issue(db:D1Database,address:string){
     AND (recovery_window IS NULL OR recovery_window<=? OR recovery_count<5)`)
     .bind(digest,now,now-60*minute,now-60*minute,now,address,now-minute,now-60*minute).run();
   if(!result.meta.changes)return;
+  let outcome="network";
   try{
     const response=await fetch("https://api.brevo.com/v3/smtp/email",{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(12000),
       headers:{"api-key":env.BREVO_API_KEY!.trim(),"Content-Type":"application/json"},
       body:JSON.stringify({sender:{name:"Hari Hara CRM",email:env.RECOVERY_FROM!.trim()},to:[{email:address}],
         subject:"Reset your Hari Hara CRM password",
         textContent:"Enter this code on the CRM sign-in page within 15 minutes.\n\n"+code.match(/.{4}/g)!.join("-")+"\n\nNever share it. If you did not request a reset, ignore this email."})
     });
-    if(response.ok)return;
+    if(response.ok)outcome="accepted";
+    else{
+      // Store only a fixed classification. A provider response may echo private values.
+      const body=await response.text();
+      const reasons=[
+        ["ip",/unauthori.ed ip|ip address|whitelist/i],
+        ["activation",/activat|suspend|validation of your account|review your account/i],
+        ["key",/key not found|invalid api|authentication|unauthorized/i],
+        ["sender",/sender|domain|from address/i],
+        ["permission",/permission|access denied|scope/i],
+        ["quota",/quota|credits|rate limit/i],
+        ["request",/invalid_parameter|missing_parameter/i],
+      ] as const;
+      outcome=response.status+"-"+(reasons.find(([,pattern])=>pattern.test(body))?.[0]??"other");
+    }
   }catch{ /* Revoke undelivered codes without logging credentials or message content. */ }
-  await db.prepare("UPDATE accounts SET recovery_hash=NULL WHERE email=? AND recovery_hash=?").bind(address,digest).run();
+  await db.prepare("UPDATE accounts SET recovery_status=?,recovery_hash=CASE WHEN ?='accepted' THEN recovery_hash ELSE NULL END WHERE email=? AND recovery_hash=?")
+    .bind(outcome,outcome,address,digest).run();
+  if(outcome==="accepted")return;
   console.error("Recovery email delivery failed");
 }
 
