@@ -107,3 +107,13 @@ export const businessInvites = sqliteTable("business_invites", {
   digest: text("digest").notNull(),
   expires: integer("expires").notNull(),
 });
+
+export const receipts = sqliteTable("subscription_receipts", {
+  id:text().primaryKey(),
+  buyer:text().notNull().references(()=>accounts.id),
+  paise:integer().notNull(),
+  paid:text().notNull(),
+  method:text().notNull(),
+  created:integer().notNull(),
+  voided:integer(),
+});

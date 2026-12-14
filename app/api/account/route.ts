@@ -11,6 +11,9 @@ const id=z.string().uuid();
 const schema=z.discriminatedUnion("action",[
   z.object({action:z.literal("setup"),email,password}).strict(),
   z.object({action:z.literal("login"),email,password:z.string().min(1).max(128)}),
+  z.object({action:z.literal("ledger")}).strict(),
+  z.object({action:z.literal("receipt"),id,buyer:id,paise:z.number().int().positive().max(1000000000),paid:z.string().date(),method:z.enum(["UPI","Bank transfer","Cash","Other"])}).strict(),
+  z.object({action:z.literal("voidReceipt"),id}).strict(),
   z.object({action:z.literal("businesses")}).strict(),
   z.object({action:z.literal("subscription"),id,through:z.string().date().nullable()}).strict(),
   z.object({action:z.literal("businessAccess"),id,active:z.boolean()}).strict(),
@@ -114,6 +117,22 @@ export async function POST(req:Request) {
   }
   const user=await currentUser(req);
   if(!user || user.role!=="owner") return error("Owner access required.",user?403:401);
+  if(input.action==="ledger" || input.action==="receipt" || input.action==="voidReceipt"){
+    if(user.accountId!=="primary-owner") return error("Administrator access required.",403);
+    if(input.action==="ledger"){
+      const rows=await db.prepare("SELECT id,buyer,paise,paid,method,voided FROM subscription_receipts ORDER BY paid DESC,created DESC").all();
+      return reply({receipts:rows.results});
+    }
+    if(input.action==="voidReceipt"){
+      const result=await db.prepare("UPDATE subscription_receipts SET voided=? WHERE id=? AND voided IS NULL").bind(Date.now(),input.id).run();
+      return result.meta.changes?reply({ok:true}):error("Already voided or unavailable. Refresh payment history.",409);
+    }
+    if(input.paid>indiaDay()) return error("Payment date must be today or earlier.");
+    const result=await db.prepare(`INSERT INTO subscription_receipts(id,buyer,paise,paid,method,created)
+      SELECT ?,id,?,?,?,? FROM accounts WHERE id=? AND role='owner' AND id<>'primary-owner'
+      ON CONFLICT(id) DO NOTHING`).bind(input.id,input.paise,input.paid,input.method,Date.now(),input.buyer).run();
+    return result.meta.changes?reply({ok:true},201):error("Receipt already recorded or buyer unavailable. Refresh payment history.",409);
+  }
   if(input.action==="businesses" || input.action==="subscription" || input.action==="businessAccess"){
     if(user.accountId!=="primary-owner") return error("Administrator access required.",403);
     if(input.action==="businesses"){

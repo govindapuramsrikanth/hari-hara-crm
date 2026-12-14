@@ -64,6 +64,13 @@
       "when": 1797211896936,
       "tag": "0008_business_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797212149395,
+      "tag": "0009_subscription_receipts",
+      "breakpoints": true
     }
   ]
 }

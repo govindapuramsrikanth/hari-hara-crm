@@ -13,6 +13,7 @@ import {QuoteForm,QuoteSettings,QuoteDocument,QuoteTools} from "./quotation";
 import {defaults} from "./quote-defaults";
 import {currency,pending,type Settings} from "./pricing";
 import {quoteTotal as quotationAmount} from "./quote-document";
+import {Subscriptions} from "./subscriptions";
 import {Team,accountRequest,type Account} from "./team";
 import { machines } from "./catalog";
 import { Pipeline, Reports } from "./sales";
@@ -22,7 +23,7 @@ import {
   type Lead, type Quote, type ScheduledFollowup, type Stage, type Workspace,
 } from "./crm-model";
 
-type View = "Today" | "Leads" | "Follow-ups" | "Quotations" | "Pipeline" | "Reports";
+type View = "Today" | "Leads" | "Follow-ups" | "Quotations" | "Pipeline" | "Reports" | "Subscriptions";
 type Modal =
   | { type: "team" | "settings" | "import" | "lead" | "details" | "followup" | "draft" | "quote"; lead?: Lead }
   | { type: "schedule"; lead: Lead; quoteId?: string; scheduled?: ScheduledFollowup }
@@ -31,7 +32,7 @@ type Modal =
 
 const navigation = [
   {name:"Today", icon:Clock3}, {name: "Leads", icon: UsersRound}, {name: "Follow-ups", icon: CalendarClock},
-  {name:"Pipeline",icon:Columns3}, {name: "Quotations", icon: FileText}, {name: "Reports", icon: ChartNoAxesCombined},
+  {name:"Pipeline",icon:Columns3}, {name: "Quotations", icon: FileText}, {name: "Reports", icon: ChartNoAxesCombined}, {name:"Subscriptions",icon:CalendarClock},
 ] as const;
 const emptyWorkspace: Workspace = {leads: [], quotes: [], activity: [], scheduled: []};
 const findMachine = (id?: string) => machines.find(machine => machine.id === id);
@@ -167,6 +168,7 @@ export function Crm({account,updateAccount}:Access) {
     "Follow-ups": {title: "Follow-up worklist", subtitle: "See which quotes are due to send and track upcoming calls."},
     Quotations: {title: "Quotations", subtitle: "Review full-catalog and individual machine quotations."},
     Pipeline: {title:"Sales pipeline", subtitle:"Open a buyer or record an outcome. Awaiting callback and Call later appear under Contacted."},
+    Subscriptions: {title:"Subscriptions",subtitle:"Track payments and upcoming renewals in India time."},
     Reports: {title:"Lead Source Performance", subtitle:"Compare current outcomes by the date each enquiry arrived, in India time."},
   }[view];
 
@@ -175,7 +177,7 @@ export function Crm({account,updateAccount}:Access) {
       <aside className="sidebar">
         <Brand settings={settings} />
         <nav aria-label="CRM navigation">
-          {navigation.map(({name, icon: Icon}) => <button key={name} type="button" onClick={() => changeView(name)}
+          {navigation.filter(item=>item.name!=="Subscriptions" || account.canInvite).map(({name, icon: Icon}) => <button key={name} type="button" onClick={() => changeView(name)}
             aria-current={view === name ? "page" : undefined} className={view === name ? "nav-active" : ""}>
             <Icon size={18} aria-hidden />{name}{view === name && <ChevronRight className="nav-chevron" size={16} aria-hidden />}
           </button>)}
@@ -197,11 +199,12 @@ export function Crm({account,updateAccount}:Access) {
         <main className="main-content">
           <div className="title-row">
             <div><h1>{pageCopy.title}</h1><p>{pageCopy.subtitle}</p></div>
-            <div className="capture-tools">
+            {view==="Subscriptions"?<button className="button secondary" onClick={()=>setModal({type:"team"})}>Owner tools</button>:<div className="capture-tools">
               <button className="button primary" onClick={addLead}><Plus size={18} aria-hidden /> Quick Add</button>
               <button className="button secondary" onClick={()=>setModal({type:"import"})}>Import leads</button>
-            </div>
+            </div>}
           </div>
+          {view==="Subscriptions" && account.canInvite && <Subscriptions today={today}/>}
           {notice && <p className="notice success" role="status"><Check size={17} aria-hidden />{notice}<button className="icon-button" aria-label="Dismiss status" onClick={() => setNotice("")}><X size={16} /></button></p>}
           {loadError && <p className="notice error" role="alert">{loadError}<button className="button secondary small" onClick={load}>Retry</button></p>}
 

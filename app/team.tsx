@@ -1,8 +1,9 @@
 "use client";
 import {useState} from "react";
 
-type Business={id:string;email:string;name:string|null;active:number;through:string|null};
-export type Account={businesses?:Business[];today?:string;canInvite?:boolean;code?:string;expires?:number;email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
+export type Business={id:string;email:string;name:string|null;active:number;through:string|null};
+export type Receipt={id:string;buyer:string;paid:string;paise:number;method:string;voided:number|null};
+export type Account={receipts?:Receipt[];businesses?:Business[];today?:string;canInvite?:boolean;code?:string;expires?:number;email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
 export async function accountRequest(body?:object):Promise<Account> {
   const res=await fetch("/api/account",{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
   const data=await res.json() as Account & {error?:string};

@@ -51,7 +51,7 @@ $env:DEMO_PORT='8789'
 npm.cmd run demo:training
 ```
 
-Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0008 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
+Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0009 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
 
 1. Quick Add a Justdial enquiry for Demo Asha using the example below. Close the details and add it again without +91 to see duplicate prevention.
 2. On a narrow screen, find Demo buyer 2 under Today → Overdue. Preview WhatsApp in Telugu and close without sending.
@@ -170,3 +170,9 @@ Without a key or if generation fails, use the editable template, manual notes an
 Only the original owner sees **Owner tools → Manage businesses**. Search registered buyers by seller name or email. New accounts start with no expiry. Set an inclusive date in India time, or clear the date and save for unlimited access. Renew 30 days extends an active dated period by 30 days. Otherwise it sets a 30-day period including today. No payment is collected.
 
 Suspension signs the buyer out on the server and preserves their data. Reactivation keeps the existing expiry. If the account also expired, renew it separately. The buyer must sign in again. Use Refresh businesses to load current status. This dashboard does not grant access to buyer records.
+
+## Subscription payments
+
+The original owner can open **Subscriptions** to see INR payments received this calendar month and all time. Amounts are stored in paise. Enter payments manually after receiving them. Filter history by business and void mistakes to exclude them from revenue while retaining the record. This does not issue refunds, collect money or change access dates.
+
+Renewal reminders appear on the page for unsuspended buyers who have expired or whose last day falls within the next seven days, including today. Dates use India time. Use Owner tools to renew separately and refresh subscriptions after changes. No messages are sent.

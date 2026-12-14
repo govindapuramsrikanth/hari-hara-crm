@@ -462,3 +462,19 @@ td .contact-actions { margin-top:8px; min-width:255px; }
 .business-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
 .business-totals div { background:#eef6f1; padding:10px 4px; text-align:center; border-radius:10px; color:#205640; font-size:13px }
 .business-totals strong { display:block; font-size:22px }
+.subscriptions,.sub-columns,.sub-metrics,.subscriptions form,.subscriptions label,.sub-item>div {display:grid;gap:14px;min-width:0}
+.subscriptions {grid-template-columns:minmax(0,1fr);justify-items:stretch}
+.sub-columns {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.sub-metrics {grid-template-columns:repeat(4,minmax(0,1fr))}
+.sub-metrics>div,.subscriptions section {padding:20px;min-width:0;overflow-wrap:anywhere}
+.sub-metrics>div {background:#e5f1e9;color:#194b39;border-radius:16px}
+.sub-metrics>div:first-child {background:#154937;color:white}
+.sub-metrics strong {display:block;font-size:clamp(21px,2.1vw,32px);margin-top:8px}
+.subscriptions p,.sub-item small {color:var(--muted);font-size:14px;line-height:1.5;margin:10px 0}
+.subscriptions label {gap:6px;margin-top:8px;font-size:14px;font-weight:600}
+.subscriptions input,.subscriptions select {min-width:0;max-width:100%;width:100%}
+.sub-item {display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--edge);padding:14px 0}
+.sub-item>div {gap:5px}
+.sub-item>div:last-child {text-align:right;flex-shrink:0}
+.sub-item small {margin:0}
+@media(max-width:850px){.sub-columns{grid-template-columns:minmax(0,1fr)}.sub-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sub-metrics>div,.subscriptions section{padding:14px}}
