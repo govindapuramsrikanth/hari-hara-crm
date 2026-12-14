@@ -57,6 +57,13 @@
       "when": 1797211515874,
       "tag": "0007_business_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797211896936,
+      "tag": "0008_business_expiry",
+      "breakpoints": true
     }
   ]
 }

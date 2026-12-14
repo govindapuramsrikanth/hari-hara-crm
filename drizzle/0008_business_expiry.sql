@@ -1,0 +1,1 @@
+ALTER TABLE `accounts` ADD `paid_through` text;

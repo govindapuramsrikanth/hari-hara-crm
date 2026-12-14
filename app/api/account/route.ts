@@ -1,4 +1,5 @@
 import {env} from "cloudflare:workers";
+import {indiaDay} from "../../crm-model";
 import {defaults} from "../../quote-defaults";
 import {z} from "zod";
 import {staffEnabled,currentUser,hash,passwordHash,random,safeWrite,sessionCookie,sessionKey} from "../../auth";
@@ -10,6 +11,9 @@ const id=z.string().uuid();
 const schema=z.discriminatedUnion("action",[
   z.object({action:z.literal("setup"),email,password}).strict(),
   z.object({action:z.literal("login"),email,password:z.string().min(1).max(128)}),
+  z.object({action:z.literal("businesses")}).strict(),
+  z.object({action:z.literal("subscription"),id,through:z.string().date().nullable()}).strict(),
+  z.object({action:z.literal("businessAccess"),id,active:z.boolean()}).strict(),
   z.object({action:z.literal("invite"),email}).strict(),
   z.object({action:z.literal("revoke"),email}).strict(),
   z.object({action:z.literal("register"),email,password,business:z.string().trim().min(1).max(120),code:z.string().trim().max(64)}).strict(),
@@ -85,8 +89,8 @@ export async function POST(req:Request) {
     } catch { return error("Could not create the workspace. Try signing in or request a new code.",409); }
   }
   if(input.action==="login") {
-    const account=await db.prepare("SELECT id,salt,digest,active,blocked_until FROM accounts WHERE email=? AND (role='owner' OR ?=1)").bind(input.email,Number(staffEnabled))
-      .first<{id:string;salt:string;digest:string;active:number;blocked_until:number}>();
+    const account=await db.prepare("SELECT id,salt,digest,active,blocked_until,paid_through FROM accounts WHERE email=? AND (role='owner' OR ?=1)").bind(input.email,Number(staffEnabled))
+      .first<{id:string;salt:string;digest:string;active:number;paid_through:string|null;blocked_until:number}>();
     const now=Date.now();
     const digest=await passwordHash(input.password,account?.salt??random());
     const expected=account?.digest??random();
@@ -97,11 +101,12 @@ export async function POST(req:Request) {
         .bind(now+300000,account.id).run();
       return error("Sign-in failed. Check credentials or try again in five minutes.",401);
     }
+    if(account.paid_through && account.paid_through<indiaDay()) return error("Your access period ended. Contact the provider to renew.",403);
     const token=random();
     const result=await db.batch([
       db.prepare("DELETE FROM sessions WHERE expires<=? OR token_hash=?").bind(now,await sessionKey(req)),
       db.prepare("UPDATE accounts SET failures=0,blocked_until=0 WHERE id=?").bind(account.id),
-      db.prepare("INSERT INTO sessions(token_hash,account_id,expires) SELECT ?,id,? FROM accounts WHERE id=? AND digest=? AND active=1 AND (role='owner' OR ?=1)")
+      db.prepare("INSERT INTO sessions(token_hash,account_id,expires) SELECT ?,id,? FROM accounts WHERE id=? AND digest=? AND active=1 AND (paid_through IS NULL OR paid_through>=date('now','+330 minutes')) AND (role='owner' OR ?=1)")
         .bind(await hash(token),now+28800000,account.id,digest,Number(staffEnabled))
     ]);
     if(!result[2].meta.changes) return error("Please sign in again.",401);
@@ -109,6 +114,25 @@ export async function POST(req:Request) {
   }
   const user=await currentUser(req);
   if(!user || user.role!=="owner") return error("Owner access required.",user?403:401);
+  if(input.action==="businesses" || input.action==="subscription" || input.action==="businessAccess"){
+    if(user.accountId!=="primary-owner") return error("Administrator access required.",403);
+    if(input.action==="businesses"){
+      const rows=await db.prepare(`SELECT a.id,a.email,a.active,a.paid_through AS through,
+        json_extract(q.settings,'$.seller') AS name
+        FROM accounts a LEFT JOIN quote_settings q ON q.owner=a.workspace
+        WHERE a.role='owner' AND a.id<>'primary-owner' ORDER BY a.email`).all();
+      return reply({businesses:rows.results,today:indiaDay()});
+    }
+    const target=" WHERE id=? AND role='owner' AND id<>'primary-owner'";
+    const change=input.action==="subscription"
+      ? db.prepare("UPDATE accounts SET paid_through=?"+target).bind(input.through,input.id)
+      : db.prepare("UPDATE accounts SET active=?"+target).bind(Number(input.active),input.id);
+    // Discard sessions on both sides of an expiry change so renewal never revives an expired cookie.
+    const invalidate=db.prepare("DELETE FROM sessions WHERE account_id IN (SELECT id FROM accounts"+target+
+      " AND (active=0 OR paid_through<date('now','+330 minutes')))").bind(input.id);
+    const [,result]=await db.batch([invalidate,change,invalidate]);
+    return result.meta.changes?reply({ok:true}):error("Business unavailable.",404);
+  }
   if(input.action==="invite" || input.action==="revoke"){
     if(user.accountId!=="primary-owner") return error("Only the original owner can manage buyer invitations.",403);
     if(input.action==="revoke"){

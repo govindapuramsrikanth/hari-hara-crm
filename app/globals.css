@@ -456,3 +456,9 @@ td .contact-actions { margin-top:8px; min-width:255px; }
 .call-assist .call-review { display:flex; align-items:center; gap:10px; flex-direction:row }
 .call-assist .call-review input { width:20px; height:20px; min-height:20px; flex:none }
 .call-assist button { white-space:normal }
+.business-admin { display:grid; gap:14px; grid-template-columns:minmax(0,1fr) }
+.business-admin section { display:grid; gap:6px; min-width:0 }
+.business-admin .capture-tools { flex-wrap:wrap; gap:12px }
+.business-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+.business-totals div { background:#eef6f1; padding:10px 4px; text-align:center; border-radius:10px; color:#205640; font-size:13px }
+.business-totals strong { display:block; font-size:22px }

@@ -26,6 +26,6 @@ export async function sessionKey(req:Request) {
 export async function currentUser(request:Request) {
   const key=await sessionKey(request);
   if (!env.DB || !key) return null;
-  return env.DB.prepare("SELECT a.id AS accountId,a.workspace AS userId,a.email,a.role FROM accounts a JOIN sessions s ON a.id=s.account_id WHERE s.token_hash=? AND s.expires>? AND a.active=1 AND (a.role='owner' OR ?=1)")
+  return env.DB.prepare("SELECT a.id AS accountId,a.workspace AS userId,a.email,a.role FROM accounts a JOIN sessions s ON a.id=s.account_id WHERE s.token_hash=? AND s.expires>? AND a.active=1 AND (a.paid_through IS NULL OR a.paid_through>=date('now','+330 minutes')) AND (a.role='owner' OR ?=1)")
     .bind(key,Date.now(),Number(staffEnabled)).first<Identity>();
 }

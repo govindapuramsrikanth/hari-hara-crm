@@ -92,6 +92,7 @@ export const accounts = sqliteTable("accounts", {
   digest:text().notNull(),
   active:integer().notNull().default(1),
   failures:integer().notNull().default(0),
+  paidThrough:text("paid_through"),
   blockedUntil:integer("blocked_until").notNull().default(0),
 });
 

@@ -1,7 +1,8 @@
 "use client";
 import {useState} from "react";
 
-export type Account={canInvite?:boolean;code?:string;expires?:number;email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
+type Business={id:string;email:string;name:string|null;active:number;through:string|null};
+export type Account={businesses?:Business[];today?:string;canInvite?:boolean;code?:string;expires?:number;email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
 export async function accountRequest(body?:object):Promise<Account> {
   const res=await fetch("/api/account",{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
   const data=await res.json() as Account & {error?:string};
@@ -43,7 +44,7 @@ export function Team({account,update,settings}:{account:Account;update:(a:Accoun
     <p>Owner · {account.email}</p>
     {error && <p role="alert" className="notice error">{error}</p>}
     {message && <p role="status" className="notice success">{message}</p>}
-    {account.canInvite && <BuyerInvite/>}
+    {account.canInvite && <><BusinessAdmin/><BuyerInvite/></>}
     {account.staff && <>
     <h3>Staff access</h3>
     {account.staff?.map(person=><section key={person.id}>
@@ -112,4 +113,66 @@ function BuyerInvite(){
       }}>Copy invitation</button>
     </>}
   </section>;
+}
+
+function BusinessAdmin(){
+  const [list,setList]=useState<Business[]>();
+  const [today,setToday]=useState("");
+  const [query,setQuery]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  async function refresh(change?:object){
+    setBusy(true);setError("");setNotice("");
+    try{
+      if(change){await accountRequest(change);setNotice("Business access updated.");}
+      const data=await accountRequest({action:"businesses"});
+      if(!data.businesses || !data.today) throw Error("Sign in again to manage businesses.");
+      setList(data.businesses);setToday(data.today);
+    }catch(e){setError((e as Error).message);}
+    finally{setBusy(false);}
+  }
+  const status=(b:Business)=>!b.active?"Suspended":b.through && b.through<today?"Expired":"Active";
+  const visible=list?.filter(b=>(b.name+" "+b.email).toLowerCase().includes(query.trim().toLowerCase()));
+  return <div className="business-admin">
+    <button type="button" className="button secondary" disabled={busy} onClick={()=>refresh()}>
+      {busy?"Loading…":list?"Refresh businesses":"Manage businesses"}
+    </button>
+    {error && <p role="alert" className="notice error">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {list && <>
+      <h3>Business subscriptions</h3>
+      <div className="business-totals">{["Active","Expired","Suspended"].map(label=>
+        <div key={label}><strong>{list.filter(b=>status(b)===label).length}</strong>{label}</div>)}</div>
+      <small>Access lasts through the selected date in India. Clear the date for unlimited access. Renewals do not collect payment or lift a suspension.</small>
+      {!!list.length && <label>Find a business<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Business name or email"/></label>}
+      {!visible?.length && <p>{list.length?"No matching businesses.":"No buyers have registered yet. Invite a business below."}</p>}
+      {visible?.map(b=><section key={b.id+String(b.through)+b.active}>
+        <h4>{b.name || b.email}</h4>
+        <p>{b.email}</p>
+        <strong>{status(b)} · {b.through?"Through "+b.through:"No expiry"}</strong>
+        <form onSubmit={e=>{
+          e.preventDefault();
+          const through=String(new FormData(e.currentTarget).get("through")||"")||null;
+          if(through===b.through)return;
+          if(through && through<today && !window.confirm("End access immediately for "+b.email+"?"))return;
+          void refresh({action:"subscription",id:b.id,through});
+        }}>
+          <label>Access through<input type="date" name="through" defaultValue={b.through||""} disabled={busy}/></label>
+          <div className="capture-tools">
+            <button disabled={busy} className="button primary">Save expiry</button>
+            <button type="button" disabled={busy} className="button secondary" onClick={()=>{
+              const start=b.through && b.through>=today?b.through:today;
+              const days=b.through && b.through>=today?30:29;
+              const through=new Date(Date.parse(start)+days*86400000).toISOString().slice(0,10);
+              if(window.confirm("Set access for "+b.email+" through "+through+"?"))void refresh({action:"subscription",id:b.id,through});
+            }}>Renew 30 days</button>
+            <button type="button" disabled={busy} className="text-button" onClick={()=>{
+              if(window.confirm((b.active?"Suspend access and sign out ":"Remove suspension for ")+b.email+"?"))void refresh({action:"businessAccess",id:b.id,active:!b.active});
+            }}>{b.active?"Suspend":"Reactivate"}</button>
+          </div>
+        </form>
+      </section>)}
+    </>}
+  </div>;
 }

@@ -38,7 +38,7 @@ The original owner can open **Owner tools → Invite a business owner**, enter t
 
 Buyers open the sign-in page, choose **Have an invitation? Create business account**, enter the business name, invitation code and invited email, and choose a password of at least 12 characters. They then sign in with their own credentials. They should review machine prices, tax and terms under Business settings before issuing quotes.
 
-The businesses share one deployment and D1 database with workspace-scoped records. Buyers cannot issue invitations. Email delivery, billing, password recovery and suspension of activated businesses are outside this release. Keep the original owner's credentials private and use the live HTTPS URL for buyers.
+The businesses share one deployment and D1 database with workspace-scoped records. Buyers cannot issue invitations. Email delivery, payment collection and password recovery are outside this release. Keep the original owner's credentials private and use the live HTTPS URL for buyers.
 
 ## Repeatable judge walkthrough
 
@@ -51,7 +51,7 @@ $env:DEMO_PORT='8789'
 npm.cmd run demo:training
 ```
 
-Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0007 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
+Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0008 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
 
 1. Quick Add a Justdial enquiry for Demo Asha using the example below. Close the details and add it again without +91 to see duplicate prevention.
 2. On a narrow screen, find Demo buyer 2 under Today → Overdue. Preview WhatsApp in Telugu and close without sending.
@@ -164,3 +164,9 @@ In Log Outcome, remove private information from the notes before selecting **Sum
 Check the summary, next action and unsent message against the call. The date helper recognizes a single unambiguous YYYY-MM-DD date or supported relative day in India. Apply the suggested method separately and verify the date and time in the schedule fields. Discarding the draft leaves manual scheduling fields as displayed. Review and save to include the edited texts in the activity history and exports. Nothing is sent automatically.
 
 Without a key or if generation fails, use the editable template, manual notes and scheduling. The automated provider tests use simulated responses.
+
+## Manage business access
+
+Only the original owner sees **Owner tools → Manage businesses**. Search registered buyers by seller name or email. New accounts start with no expiry. Set an inclusive date in India time, or clear the date and save for unlimited access. Renew 30 days extends an active dated period by 30 days. Otherwise it sets a 30-day period including today. No payment is collected.
+
+Suspension signs the buyer out on the server and preserves their data. Reactivation keeps the existing expiry. If the account also expired, renew it separately. The buyer must sign in again. Use Refresh businesses to load current status. This dashboard does not grant access to buyer records.
