@@ -47,6 +47,7 @@ export default function Home() {
   const [account,setAccount]=useState<Account>();
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const [register,setRegister]=useState(false);
   const [notice,setNotice]=useState("");
   useEffect(()=>{
     let active=true;
@@ -69,25 +70,34 @@ export default function Home() {
     </aside>
     <section className="login-box">
     <div className="auth-kicker">Sales workspace</div>
-    <h1>{setup?"Create owner account":"Owner sign-in"}</h1>
-    <p>{setup?"Use your email and a password of at least 12 characters.":"Sign in to manage your leads and follow-ups."}</p>
+    <h1>{register?"Activate your business":setup?"Create owner account":"Owner sign-in"}</h1>
+    <p>{register?"Enter your invitation and choose a password of at least 12 characters. Your business starts with a private workspace.":setup?"Use your email and a password of at least 12 characters.":"Sign in to manage your leads and follow-ups."}</p>
     {error && <p className="notice error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!account ? error ? <button className="button secondary" onClick={()=>location.reload()}>Retry</button> : <p>Opening workspace…</p> :
-      <form key={String(setup)} onSubmit={async event=>{
+      <form key={register?"register":String(setup)} onSubmit={async event=>{
         event.preventDefault();
         const values=Object.fromEntries(new FormData(event.currentTarget));
         setBusy(true);setError("");
         try {
-          await accountRequest({...values,action:setup?"setup":"login"});
-          if(setup) setNotice("Owner account created. Sign in to continue.");
+          await accountRequest({...values,action:register?"register":setup?"setup":"login"});
+          if(register){setRegister(false);setNotice("Business account created. Sign in with your email and new password.");}
+          else if(setup) setNotice("Owner account created. Sign in to continue.");
           setAccount(await accountRequest());
         } catch(e){setError((e as Error).message);}
         finally{setBusy(false);}
       }}>
-        <Credential name="email" label="Owner email"/>
-        <Credential name="password" label={setup?"Owner password":"Password"} setup={setup}/>
-        <button className="button primary" disabled={busy}>{busy?"Please wait…":setup?"Create owner account":"Sign in"} <ArrowRight size={19} aria-hidden/></button>
+        {register && <>
+          <label>Business name<input name="business" autoComplete="organization" required maxLength={120}/></label>
+          <label>Invitation code<input name="code" autoComplete="off" required maxLength={64} spellCheck={false}/></label>
+        </>}
+        <Credential name="email" label={register?"Invited email":"Owner email"}/>
+        <Credential name="password" label={register?"New password":setup?"Owner password":"Password"} setup={setup || register}/>
+        <button className="button primary" disabled={busy}>{busy?"Please wait…":register?"Create business account":setup?"Create owner account":"Sign in"} <ArrowRight size={19} aria-hidden/></button>
       </form>}
+      {account && !setup && <button type="button" className="text-button" style={{marginTop:20}} disabled={busy}
+        onClick={()=>{setRegister(!register);setNotice("");setError("")}}>
+        {register?"Back to sign-in":"Have an invitation? Create business account"}
+      </button>}
   </section></div></main>;
 }

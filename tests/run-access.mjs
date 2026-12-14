@@ -55,5 +55,6 @@ globalThis.seedStaff=async(id,email)=>{
   db.prepare("INSERT INTO sessions(token_hash,account_id,expires) VALUES(?,?,?)").run(createHash("sha256").update(token).digest("hex"),id,Date.now()+60000);
   return "hh_session="+token;
 };
+globalThis.expireInvite=email=>db.prepare("UPDATE business_invites SET expires=0 WHERE email=?").run(email);
 await import("./access.mjs");
 db.close();

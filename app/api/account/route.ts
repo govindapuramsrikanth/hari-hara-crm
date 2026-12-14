@@ -1,4 +1,5 @@
 import {env} from "cloudflare:workers";
+import {defaults} from "../../quote-defaults";
 import {z} from "zod";
 import {staffEnabled,currentUser,hash,passwordHash,random,safeWrite,sessionCookie,sessionKey} from "../../auth";
 
@@ -9,6 +10,9 @@ const id=z.string().uuid();
 const schema=z.discriminatedUnion("action",[
   z.object({action:z.literal("setup"),email,password}).strict(),
   z.object({action:z.literal("login"),email,password:z.string().min(1).max(128)}),
+  z.object({action:z.literal("invite"),email}).strict(),
+  z.object({action:z.literal("revoke"),email}).strict(),
+  z.object({action:z.literal("register"),email,password,business:z.string().trim().min(1).max(120),code:z.string().trim().max(64)}).strict(),
   z.object({action:z.literal("logout")}),
   z.object({action:z.literal("create"),email,password}),
   z.object({action:z.literal("access"),id,active:z.boolean()}),
@@ -31,7 +35,7 @@ export async function GET(req:Request) {
   const user=await currentUser(req);
   if(!user) return reply({setup:await canSetup(req,db)});
   const staff=staffEnabled && user.role==="owner"?(await db.prepare("SELECT id,email,active FROM accounts WHERE workspace=? AND role='staff' ORDER BY email").bind(user.userId).all()).results:undefined;
-  return reply({email:user.email,role:user.role,staff});
+  return reply({email:user.email,role:user.role,canInvite:user.accountId==="primary-owner" && user.role==="owner",staff});
 }
 
 export async function POST(req:Request) {
@@ -61,6 +65,25 @@ export async function POST(req:Request) {
     } catch {return error("Owner account could not be created. Reload to check setup.",409);}
     return reply({ok:true},201);
   }
+  if(input.action==="register") {
+    const invalid=()=>error("Check your invited email and code, or ask for a new invitation.",400);
+    const token=await hash(input.code.replace(/[-\s]/g,"").toLowerCase());
+    const condition="email=? AND digest=? AND expires>?";
+    if(!await db.prepare("SELECT 1 FROM business_invites WHERE "+condition).bind(input.email,token,Date.now()).first()) return invalid();
+    const workspace=crypto.randomUUID(), accountId=crypto.randomUUID(), salt=random();
+    const digest=await passwordHash(input.password,salt);
+    // Recheck and consume the invitation in the same transaction as workspace creation.
+    try {
+      const [created]=await db.batch([
+        db.prepare("INSERT INTO accounts(id,workspace,email,role,salt,digest) SELECT ?,?,email,'owner',?,? FROM business_invites WHERE "+condition)
+          .bind(accountId,workspace,salt,digest,input.email,token,Date.now()),
+        db.prepare("INSERT INTO quote_settings(owner,settings,revision) SELECT workspace,?,? FROM accounts WHERE id=?")
+          .bind(JSON.stringify({...defaults,seller:input.business}),crypto.randomUUID(),accountId),
+        db.prepare("DELETE FROM business_invites WHERE email=? AND digest=?").bind(input.email,token)
+      ]);
+      return created.meta.changes ? reply({ok:true},201) : invalid();
+    } catch { return error("Could not create the workspace. Try signing in or request a new code.",409); }
+  }
   if(input.action==="login") {
     const account=await db.prepare("SELECT id,salt,digest,active,blocked_until FROM accounts WHERE email=? AND (role='owner' OR ?=1)").bind(input.email,Number(staffEnabled))
       .first<{id:string;salt:string;digest:string;active:number;blocked_until:number}>();
@@ -86,6 +109,20 @@ export async function POST(req:Request) {
   }
   const user=await currentUser(req);
   if(!user || user.role!=="owner") return error("Owner access required.",user?403:401);
+  if(input.action==="invite" || input.action==="revoke"){
+    if(user.accountId!=="primary-owner") return error("Only the original owner can manage buyer invitations.",403);
+    if(input.action==="revoke"){
+      await db.prepare("DELETE FROM business_invites WHERE email=?").bind(input.email).run();
+      return reply({ok:true});
+    }
+    const code=random().slice(0,24), expires=Date.now()+48*3600000;
+    const result=await db.prepare(`INSERT INTO business_invites(email,digest,expires)
+      SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM accounts WHERE email=?)
+      ON CONFLICT(email) DO UPDATE SET digest=excluded.digest,expires=excluded.expires`)
+      .bind(input.email,await hash(code),expires,input.email).run();
+    if(!result.meta.changes) return error("This email already has an account.",409);
+    return reply({code:code.match(/.{4}/g)!.join("-"),expires},201);
+  }
   if(!staffEnabled) return error("Staff access is disabled.",403);
   if(input.action==="create") {
     try {await (await insert(user.userId,"staff",input.email,input.password)).run();}

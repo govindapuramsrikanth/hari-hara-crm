@@ -1,7 +1,7 @@
 "use client";
 import {useState} from "react";
 
-export type Account={email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
+export type Account={canInvite?:boolean;code?:string;expires?:number;email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
 export async function accountRequest(body?:object):Promise<Account> {
   const res=await fetch("/api/account",{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
   const data=await res.json() as Account & {error?:string};
@@ -43,6 +43,7 @@ export function Team({account,update,settings}:{account:Account;update:(a:Accoun
     <p>Owner · {account.email}</p>
     {error && <p role="alert" className="notice error">{error}</p>}
     {message && <p role="status" className="notice success">{message}</p>}
+    {account.canInvite && <BuyerInvite/>}
     {account.staff && <>
     <h3>Staff access</h3>
     {account.staff?.map(person=><section key={person.id}>
@@ -70,4 +71,45 @@ export function Team({account,update,settings}:{account:Account;update:(a:Accoun
     </form>
     </>}
   </div>;
+}
+
+function BuyerInvite(){
+  const [email,setEmail]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [code,setCode]=useState("");
+  const [status,setStatus]=useState("");
+  const [error,setError]=useState("");
+  async function manage(action:"invite"|"revoke"){
+    setBusy(true);setCode("");setStatus("");setError("");
+    try{
+      const result=await accountRequest({action,email});
+      if(result.code && result.expires){
+        setCode(result.code);
+        setStatus("Valid until "+new Date(result.expires).toLocaleString()+". Copy before closing.");
+      }else setStatus("No pending invitation remains for this email.");
+    }catch(e){setError((e as Error).message);}
+    finally{setBusy(false);}
+  }
+  return <section>
+    <h3>Invite a business owner</h3>
+    <p>Buyers get a separate workspace. Send the code privately to the address below. No email is sent automatically.</p>
+    <form onSubmit={event=>{event.preventDefault();void manage("invite")}}>
+      <label>Buyer email<input type="email" required maxLength={200} disabled={busy} value={email}
+        onChange={event=>{setEmail(event.target.value);setCode("");setStatus("");setError("")}}/></label>
+      <small>Each code works once for 48 hours. A new code replaces the previous one for this email.</small>
+      <button className="button primary" disabled={busy}>Generate invitation code</button>
+      <button className="text-button" type="button" disabled={busy || !email.trim()} onClick={()=>void manage("revoke")}>Revoke pending code</button>
+    </form>
+    {error && <p className="notice error" role="alert">{error}</p>}
+    {status && <p role="status">{status}</p>}
+    {code && <>
+      <label>One-time code<input readOnly value={code} onFocus={event=>event.target.select()}/></label>
+      <button type="button" className="button secondary" onClick={async()=>{
+        try{
+          await navigator.clipboard.writeText("Open "+location.origin+"/ and select Have an invitation? Create business account. Use "+email.trim()+" and code "+code+". Choose your own password. This code expires within 48 hours.");
+          setStatus("Invitation copied. Send it privately to the buyer.");
+        }catch{setError("Select and copy the code manually.");}
+      }}>Copy invitation</button>
+    </>}
+  </section>;
 }

@@ -53,4 +53,4 @@ npx wrangler deploy --config dist/server/wrangler.json
 
 ## Scope and limits
 
-One business per deployment. Lead intake is manual, paste or CSV. WhatsApp requires human review and manual PDF attachment. Live lead feeds, automatic sending, AI scoring, call transcription, payment collection and warranty automation are future work. Confirm real prices, taxes, model specifications and promises with the business before live use. No real conversion improvement has been measured.
+One workspace per invited business, with invitations controlled by the original owner. Lead intake is manual, paste or CSV. WhatsApp requires human review and manual PDF attachment. Live lead feeds, automatic sending, AI scoring, call transcription, payment collection and warranty automation are future work. Confirm real prices, taxes, model specifications and promises with the business before live use. No real conversion improvement has been measured.

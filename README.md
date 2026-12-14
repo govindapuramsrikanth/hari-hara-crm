@@ -10,7 +10,7 @@ specifications before sharing any quotation or message with a buyer.
 
 ## Why the CRM changed
 
-A machinery enquiry can arrive twice through different channels while an older buyer waits for a callback. Following the prototype review, the CRM now checks normalized mobile numbers, groups overdue tasks in India time and keeps a buyer timeline. Saved quotes preserve the prices used at creation. Outcome reports connect wins and losses to the original source. The current version limits access to the owner.
+A machinery enquiry can arrive twice through different channels while an older buyer waits for a callback. Following the prototype review, the CRM now checks normalized mobile numbers, groups overdue tasks in India time and keeps a buyer timeline. Saved quotes preserve the prices used at creation. Outcome reports connect wins and losses to the original source. Each business has its own owner and private workspace.
 
 ## Local demo on Windows
 
@@ -32,6 +32,14 @@ Keep the demo on loopback. Never deploy the generated demo entry or expose
 the setup screen through a tunnel. For a walkthrough, tests and hosted
 setup see [HACKATHON.md](HACKATHON.md).
 
+## Invite another business
+
+The original owner can open **Owner tools → Invite a business owner**, enter the buyer's email and generate a one-time code. Choose **Copy invitation** and send it directly to the buyer at that email. The CRM does not send email. Codes expire after 48 hours. Generating another code for the same email replaces the old one. Revoke pending code cancels an unused invitation only.
+
+Buyers open the sign-in page, choose **Have an invitation? Create business account**, enter the business name, invitation code and invited email, and choose a password of at least 12 characters. They then sign in with their own credentials. They should review machine prices, tax and terms under Business settings before issuing quotes.
+
+The businesses share one deployment and D1 database with workspace-scoped records. Buyers cannot issue invitations. Email delivery, billing, password recovery and suspension of activated businesses are outside this release. Keep the original owner's credentials private and use the live HTTPS URL for buyers.
+
 ## Repeatable judge walkthrough
 
 Stop any running preview with Ctrl+C before rebuilding. On Windows a running server can lock the build folder and leave assets unavailable. If this happens, stop the server and repeat the command.
@@ -43,7 +51,7 @@ $env:DEMO_PORT='8789'
 npm.cmd run demo:training
 ```
 
-Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0006 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
+Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0007 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
 
 1. Quick Add a Justdial enquiry for Demo Asha using the example below. Close the details and add it again without +91 to see duplicate prevention.
 2. On a narrow screen, find Demo buyer 2 under Today → Overdue. Preview WhatsApp in Telugu and close without sending.

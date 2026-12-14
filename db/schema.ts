@@ -100,3 +100,9 @@ export const sessions = sqliteTable("sessions", {
   accountId:text("account_id").notNull().references(()=>accounts.id),
   expires:integer().notNull(),
 });
+
+export const businessInvites = sqliteTable("business_invites", {
+  email: text("email").primaryKey(),
+  digest: text("digest").notNull(),
+  expires: integer("expires").notNull(),
+});
