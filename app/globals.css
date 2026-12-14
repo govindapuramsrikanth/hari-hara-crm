@@ -451,3 +451,8 @@ td .contact-actions { margin-top:8px; min-width:255px; }
 .payback input {width:100%;min-width:0;}
 .payback output,.payback small {display:block;margin-top:10px;line-height:1.5;}
 .payback output {background:#eaf7ef;color:#14513c;padding:12px;border-radius:8px;}
+.call-assist { display:grid; gap:12px; padding:16px; background:#f2f8f5; border:1px solid #c9ded2; border-radius:12px; min-width:0 }
+.call-assist summary { cursor:pointer; font-weight:600; padding:6px 0 }
+.call-assist .call-review { display:flex; align-items:center; gap:10px; flex-direction:row }
+.call-assist .call-review input { width:20px; height:20px; min-height:20px; flex:none }
+.call-assist button { white-space:normal }

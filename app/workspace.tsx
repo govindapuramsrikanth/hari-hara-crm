@@ -5,6 +5,7 @@ import {
   ChartNoAxesCombined, Columns3, CalendarClock, Check, ChevronRight, ClipboardList, Clock3,
   FileText, LockKeyhole, MessageSquareText, Pencil, Plus, Search, Sprout, Phone, UsersRound, X,
 } from "lucide-react";
+import type {CallDraft} from "./call-notes";
 import { normalizePhone } from "./capture";
 import {Payback} from "./payback-panel";
 import { LeadImport } from "./lead-import";
@@ -473,12 +474,12 @@ function CrmDialog({account,updateAccount,modal, data, refresh, close, navigate,
           ...data.activity.filter(a=>a.leadId===lead.id).map(a=>({id:a.id,created:a.created,title:a.kind,
             note:[a.note,a.due && "Next action "+showDate(a.due)].filter(Boolean).join(" · ")}))
         ].sort((a,b)=>b.created.localeCompare(a.created)).map(event=>
-          <li key={event.id}><strong>{event.title}</strong><small>{showSchedule(event.created)}</small>{event.note && <p>{event.note}</p>}</li>
+          <li key={event.id}><strong>{event.title}</strong><small>{showSchedule(event.created)}</small>{event.note && <p style={{whiteSpace:"pre-wrap"}}>{event.note}</p>}</li>
         )}</ul>
       </div>
     </div>}
 
-    {modal.type === "followup" && lead && <FollowupForm lead={lead}
+    {modal.type === "followup" && lead && <FollowupForm settings={settings} lead={lead}
       save={values => submit("followup", values, "Follow-up recorded.")} actions={actions} />}
     {modal.type === "draft" && lead && <DraftForm settings={settings} lead={lead} quotes={leadQuotes}
       record={() => submit("reply", {}, "First reply recorded. The callback is on the worklist.")} busy={busy} feedback={feedback} />}
@@ -510,27 +511,77 @@ function CrmDialog({account,updateAccount,modal, data, refresh, close, navigate,
 type FormActions = (label: string) => ReactNode;
 type Save = (values: object) => void;
 
-function FollowupForm({lead, save, actions}: {lead: Lead; save: Save; actions: FormActions}) {
+function FollowupForm({settings,lead, save, actions}: {settings:Settings; lead: Lead; save: Save; actions: FormActions}) {
   const [date,setDate] = useState(lead.due && lead.due >= indiaDay() ? lead.due : "");
   const [stage, setStage] = useState<Exclude<Stage, "new">>(lead.stage === "new" ? "contacted" : lead.stage);
+  const [notes,setNotes]=useState("");
+  const [method,setMethod]=useState<string>(lead.nextAction || "Call");
+  const [draft,setDraft]=useState<CallDraft|null>(null);
+  const [reviewed,setReviewed]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [problem,setProblem]=useState("");
+  const sequence=useRef(0);
+  function resetDraft(){
+    sequence.current++;
+    setBusy(false);
+    setDraft(null);
+    setProblem("");
+    setReviewed(false);
+  }
+  async function summarize(){
+    resetDraft();
+    const version=sequence.current;
+    setBusy(true);
+    try {
+      const response=await fetch("/api/call-notes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:lead.id,notes})});
+      const result=await response.json() as {draft?:CallDraft;error?:string};
+      if(version!==sequence.current) return;
+      if(response.ok && result.draft) setDraft(result.draft);
+      else setProblem(result.error || "Draft unavailable. You can save your notes manually.");
+    } catch {
+      if(version===sequence.current) setProblem("Could not connect. Your notes are still here.");
+    } finally {
+      if(version===sequence.current) setBusy(false);
+    }
+  }
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    save({stage, channel:fields.get("channel"),nextAction:fields.get("nextAction") ?? "Call",dueTime:fields.get("dueTime") ?? "", due: fields.get("due") ?? "", reason: fields.get("reason") ?? "", note: fields.get("note")});
+    if(draft && !reviewed) return;
+    save({reviewed:draft ? {summary:draft.summary,suggestion:draft.suggestion,message:draft.message}:undefined,stage, channel:fields.get("channel"),nextAction:fields.get("nextAction") ?? "Call",dueTime:fields.get("dueTime") ?? "", due: fields.get("due") ?? "", reason: fields.get("reason") ?? "", note: fields.get("note")});
   }
   return <form onSubmit={handleSubmit}>
     <div className="dialog-body form-grid">
       <p className="form-context span-full">{lead.name} · +91 {lead.phone}</p>
       <label>Contact method<select name="channel"><option>Call</option><option>WhatsApp</option></select></label>
       <label>Customer outcome<select value={stage} onChange={event => setStage(event.target.value as typeof stage)}>{outcomes.map(value => <option key={value} value={value}>{stages[value]}</option>)}</select></label>
-      {!closed(stage) && <label>Next action<select name="nextAction" defaultValue={lead.nextAction || "Call"}><option>Call</option><option>WhatsApp</option><option>Demo</option><option>Prepare quotation</option></select></label>}
+      {!closed(stage) && <label>Next action<select name="nextAction" value={method} onChange={e=>setMethod(e.target.value)}><option>Call</option><option>WhatsApp</option><option>Demo</option><option>Prepare quotation</option></select></label>}
       <label>Next action date<input name="due" type="date" value={date} onChange={event=>setDate(event.target.value)} min="1900-01-01" max="2199-12-31"
         disabled={closed(stage)} required={stage === "revisit" || stage === "demo"} /></label>
       {!closed(stage) && <label>Time (IST, optional)<input type="time" name="dueTime" disabled={!date} defaultValue={lead.due && callbackAt(lead)>new Date().toISOString() ? lead.dueTime ?? "" : ""}/></label>}
       {!closed(stage) && <small className="span-full">Leave the date and time empty to clear the callback. Date-only tasks stay due until midnight IST.</small>}
       {stage==="quoted" && <p className="span-full form-context">Choose Quote Sent only after sharing a quotation with this buyer. This records your confirmation.</p>}
       {stage === "lost" && <label className="span-full">Lost reason<select name="reason" required defaultValue={lead.lostReason || ""}><option value="">Choose a reason</option>{reasons.map(reason => <option key={reason}>{reason}</option>)}</select></label>}
-      <label className="span-full">{stage==="lost"?"Loss note (optional)":"Outcome notes"}<textarea name="note" rows={3} maxLength={1500} placeholder="What did the customer say?" /></label>
+      <label className="span-full">{stage==="lost"?"Loss note (optional)":"Outcome notes"}<textarea name="note" value={notes} onChange={e=>{setNotes(e.target.value);resetDraft()}} rows={3} maxLength={1500} placeholder="What did the customer say?" /></label>
+      <section className="span-full call-assist" aria-label="Call notes assistant">
+        <small>Summarizing sends filtered notes and the preferred language to OpenAI. Remove private details first. Editing notes clears the AI draft.</small>
+        {!draft && <button className="button secondary" type="button" disabled={busy || !notes.trim()} onClick={summarize}>{busy?"Summarizing…":"Summarize call notes"}</button>}
+        {problem && <p role="alert">{problem}</p>}
+        {draft && <>
+          <strong>AI draft · check each detail before saving</strong>
+          <label>Summary<textarea required maxLength={450} value={draft.summary} onChange={e=>{setDraft({...draft,summary:e.target.value});setReviewed(false)}}/></label>
+          <label>Suggested next action<textarea required maxLength={200} value={draft.suggestion} onChange={e=>{setDraft({...draft,suggestion:e.target.value});setReviewed(false)}}/></label>
+          {!closed(stage) && <button className="button secondary" type="button" onClick={()=>{setMethod(draft.method);if(draft.date)setDate(draft.date);setReviewed(false)}}>
+            Use {draft.method} {draft.date?"on "+draft.date:"· keep current date"}
+          </button>}
+          <label>Unsent follow-up · {lead.language}<textarea required rows={4} maxLength={700} value={draft.message} onChange={e=>{setDraft({...draft,message:e.target.value});setReviewed(false)}}/></label>
+          <label className="call-review"><input type="checkbox" required checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>I reviewed the draft and schedule. Include these texts when I save the outcome.</label>
+          <button type="button" className="button secondary" onClick={resetDraft}>Discard draft</button>
+        </>}
+        <details><summary>Template draft · {lead.language}</summary>
+          <label>Editable message · copy manually, not saved<textarea rows={4} defaultValue={draftText(lead.name,lead.language,undefined,lead.interest,settings)}/></label>
+        </details>
+      </section>
     </div>
     {actions("Save outcome")}
   </form>;
@@ -598,7 +649,7 @@ function DraftForm({lead, quotes, record, busy, feedback, settings}: {
         <option value="">{lead.interest ? "Use machine interest" : "General inquiry"}</option>
         {quotes.map(quote => <option key={quote.id} value={quote.id}>{quoteNumber(quote.id)} · {quotationTitle(quote)}</option>)}
       </select></label>
-      <label className="span-full">Greeting and machine details<textarea lang={language === "Telugu" ? "te" : language === "Hindi" ? "hi" : "en"} rows={4} value={message} onChange={event => setMessage(event.target.value)} /></label>
+      <label className="span-full">Template draft · greeting and machine details<textarea lang={language === "Telugu" ? "te" : language === "Hindi" ? "hi" : "en"} rows={4} value={message} onChange={event => setMessage(event.target.value)} /></label>
       <button className="button secondary small field-button span-full" onClick={() => copy(message, "Greeting")}>Copy greeting</button>
       <p className="span-full form-context">Review the message before opening WhatsApp. Opening a draft does not record a send.</p>
       {message.trim() && /^[6-9]\d{9}$/.test(normalizePhone(lead.phone)) &&

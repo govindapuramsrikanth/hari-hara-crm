@@ -1,3 +1,4 @@
+import {reviewedSchema} from "../../call-notes";
 import {readWorkspace, readSettings} from "../../workspace-data";
 import { snapshot } from "../../pricing";
 import { normalizePhone } from "../../capture";
@@ -50,7 +51,7 @@ const write = z.discriminatedUnion("action", [
     channel: z.enum(["Call","WhatsApp"]).default("Call"),
     nextAction: z.enum(["Call","WhatsApp","Demo","Prepare quotation"]).default("Call"),
     dueTime: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/).default(""),
-    due: z.union([z.literal(""), dateValue]), reason: z.union([z.literal(""), z.enum(reasons)]), note: clean(1500)}),
+    due: z.union([z.literal(""), dateValue]), reason: z.union([z.literal(""), z.enum(reasons)]), note: clean(1500), reviewed:reviewedSchema.optional()}),
 ]);
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -247,6 +248,10 @@ export async function POST(request: Request) {
       if (!closed(stage) && input.dueTime && !due) return reply({error:"Choose a date for the time."},400);
       kind = input.channel + " · " + stages[stage];
       note = [stage === "lost" ? input.reason : "", input.note, due ? "Next: " + input.nextAction + (input.dueTime ? " at " + input.dueTime + " IST" : "") : ""].filter(Boolean).join(" · ");
+      if(input.reviewed) {
+        const {summary,suggestion,message}=input.reviewed;
+        note += "\nReviewed summary · "+summary+"\nSuggested action · "+suggestion+"\nUnsent draft · "+message;
+      }
       update = db.prepare(`UPDATE leads SET stage = ?, lost_reason = ?,
           quote_sent_at = CASE WHEN ? = 'quoted' THEN ? ELSE quote_sent_at END,
           due = ?, due_time = ?, next_action = ?, updated = ?, revision = ?

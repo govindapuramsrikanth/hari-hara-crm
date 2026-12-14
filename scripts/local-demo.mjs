@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
@@ -40,4 +40,6 @@ function wrangler(...args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 wrangler("d1", "migrations", "apply", "DB");
-wrangler("dev", "--ip", "127.0.0.1", "--port", process.env.DEMO_PORT || "8787", "--inspector-port", "0");
+const aiEnv=resolve(".env.calls");
+const optionalEnv=process.env.CRM_TEST_DB!=="1" && existsSync(aiEnv) ? ["--env-file",aiEnv] : [];
+wrangler("dev",...optionalEnv, "--ip", "127.0.0.1", "--port", process.env.DEMO_PORT || "8787", "--inspector-port", "0");

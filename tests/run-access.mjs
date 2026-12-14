@@ -27,17 +27,24 @@ const DB={
     }catch(error){db.exec("ROLLBACK");throw error}
   }
 };
+const env={DB,CRM_LOCAL_SETUP:"1"};
 const routes={};
-for(const name of ["account","crm","export","market"]){
+for(const name of ["account","crm","export","market","call-notes"]){
   const result=await build({entryPoints:["app/api/"+name+"/route.ts"],platform:"node",format:"cjs",bundle:true,write:false,external:["cloudflare:workers"]});
   const mod={exports:{}};
   runInThisContext("(function(module,require){"+result.outputFiles[0].text+"\n})")(mod,id=>{
-    if(id==="cloudflare:workers")return {env:{DB,CRM_LOCAL_SETUP:"1"}};
+    if(id==="cloudflare:workers")return {env};
     return process.getBuiltinModule(id);
   });
   routes[name]=mod.exports;
 }
+let provider;
+globalThis.mockNotes=handler=>{
+  env.OPENAI_API_KEY=handler?"fake":"";
+  provider=handler;
+};
 globalThis.fetch=async(url,init)=>{
+  if(new URL(url).hostname==="api.openai.com") return provider(JSON.parse(init.body));
   const request=new Request(url,init);
   return routes[new URL(url).pathname.split("/").pop()][request.method](request);
 };

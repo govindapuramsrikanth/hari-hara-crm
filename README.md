@@ -121,3 +121,13 @@ against the actual catalog. Unconfirmed output and yield figures are omitted.
 4. Use **Download PDF** or **Print**. **Share on WhatsApp** opens an editable
    draft. Attach the downloaded PDF manually. The app has no public quote
    URL and does not send a message or confirm delivery automatically.
+
+## Optional call-note drafts
+
+For local use, create a private `.env.calls` in the project root containing `OPENAI_API_KEY=your-key` and restart `npm run demo`. Git ignores this file. For a hosted Worker, configure OPENAI_API_KEY as a server secret. Never paste keys into notes or commit them.
+
+In Log Outcome, remove private information from the notes before selecting **Summarize call notes**. The server filters known lead identifiers and common contact patterns, then sends the filtered notes, language and possible date to OpenAI. Filtering can miss details in free text. Use manual notes for sensitive conversations.
+
+Check the summary, next action and unsent message against the call. The date helper recognizes a single unambiguous YYYY-MM-DD date or supported relative day in India. Apply the suggested method separately and verify the date and time in the schedule fields. Discarding the draft leaves manual scheduling fields as displayed. Review and save to include the edited texts in the activity history and exports. Nothing is sent automatically.
+
+Without a key or if generation fails, use the editable template, manual notes and scheduling. The automated provider tests use simulated responses.

@@ -14,7 +14,7 @@ A small machinery seller receives enquiries from several channels. Two people ma
 
 ## What Codex helped with
 
-Codex reviewed the existing project against two business review documents, added the payback calculator, prepared synthetic enquiries and exercised account permissions and workbook contents using API tests. The CRM itself uses explicit business rules. No customer records are submitted to an AI model by these features.
+Codex reviewed the existing project against two business review documents, added the payback calculator, prepared synthetic enquiries and exercised account permissions and workbook contents using API tests. The optional Summarize call notes button sends filtered notes, language and a possible date to OpenAI. Use synthetic notes for the demo. Review and edit the draft before saving the outcome. Without a server key, demonstrate manual scheduling and the editable template instead.
 
 ## Verification
 
