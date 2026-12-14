@@ -38,7 +38,7 @@ The original owner can open **Owner tools → Invite a business owner**, enter t
 
 Buyers open the sign-in page, choose **Have an invitation? Create business account**, enter the business name, invitation code and invited email, and choose a password of at least 12 characters. They then sign in with their own credentials. They should review machine prices, tax and terms under Business settings before issuing quotes.
 
-The businesses share one deployment and D1 database with workspace-scoped records. Buyers cannot issue invitations. Email delivery, payment collection and password recovery are outside this release. Keep the original owner's credentials private and use the live HTTPS URL for buyers.
+The businesses share one deployment and D1 database with workspace-scoped records. Buyers cannot issue invitations. Invitation emails and payment collection are manual. Keep the original owner's credentials private and use the live HTTPS URL for buyers.
 
 ## Repeatable judge walkthrough
 
@@ -51,7 +51,7 @@ $env:DEMO_PORT='8789'
 npm.cmd run demo:training
 ```
 
-Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0009 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
+Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0010 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
 
 1. Quick Add a Justdial enquiry for Demo Asha using the example below. Close the details and add it again without +91 to see duplicate prevention.
 2. On a narrow screen, find Demo buyer 2 under Today → Overdue. Preview WhatsApp in Telugu and close without sending.
@@ -176,3 +176,11 @@ Suspension signs the buyer out on the server and preserves their data. Reactivat
 The original owner can open **Subscriptions** to see INR payments received this calendar month and all time. Amounts are stored in paise. Enter payments manually after receiving them. Filter history by business and void mistakes to exclude them from revenue while retaining the record. This does not issue refunds, collect money or change access dates.
 
 Renewal reminders appear on the page for unsuspended buyers who have expired or whose last day falls within the next seven days, including today. Dates use India time. Use Owner tools to renew separately and refresh subscriptions after changes. No messages are sent.
+
+## Account passwords
+
+Use Owner tools → Change password with the current password. Save the new password privately. Old credential files are not automatically updated. A successful change or reset signs out every session for that account.
+
+To activate Forgot password, verify the sending address in Brevo and create a dedicated transactional email API key. In Cloudflare Workers → hari-hara-crm → Settings → Variables and Secrets add BREVO_API_KEY and RECOVERY_FROM as secrets. RECOVERY_FROM is the verified sender address only. Deploy the settings and request a code using a registered email you control. Do not paste keys, passwords or codes in chat, issues or Git.
+
+The app sends the recipient address and code through Brevo. Codes are stored only as digests, valid once for 15 minutes. Requests are limited to one per minute and five per hour per account. Only the newest code works. Without the sender and key, the reset page explains that delivery is unavailable. Local automated tests use a simulated sender.

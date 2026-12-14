@@ -47,9 +47,14 @@ export default function Home() {
   const [account,setAccount]=useState<Account>();
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const [forgot,setForgot]=useState(false);
   const [register,setRegister]=useState(false);
   const [notice,setNotice]=useState("");
   useEffect(()=>{
+    if(location.search==="?password=updated"){
+      queueMicrotask(()=>setNotice("Password updated. Sign in with your new password."));
+      history.replaceState(null,"","/");
+    }
     let active=true;
     const check=()=>accountRequest().then(next=>{
       if(active) {setAccount(next);setError("");}
@@ -70,6 +75,7 @@ export default function Home() {
     </aside>
     <section className="login-box">
     <div className="auth-kicker">Sales workspace</div>
+    {forgot && account ? <Recovery ready={!!account.recovery} back={()=>setForgot(false)}/> : <>
     <h1>{register?"Activate your business":setup?"Create owner account":"Owner sign-in"}</h1>
     <p>{register?"Enter your invitation and choose a password of at least 12 characters. Your business starts with a private workspace.":setup?"Use your email and a password of at least 12 characters.":"Sign in to manage your leads and follow-ups."}</p>
     {error && <p className="notice error" role="alert">{error}</p>}
@@ -99,5 +105,47 @@ export default function Home() {
         onClick={()=>{setRegister(!register);setNotice("");setError("")}}>
         {register?"Back to sign-in":"Have an invitation? Create business account"}
       </button>}
+      {account && !setup && !register && <button className="text-button" style={{display:"block",marginTop:14}} disabled={busy}
+        onClick={()=>{setNotice("");setError("");setForgot(true)}}>Forgot password?</button>}
+      </>}
   </section></div></main>;
+}
+
+function Recovery({ready,back}:{ready:boolean;back:()=>void}){
+  const [sent,setSent]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  return <>
+    <h1>Reset password</h1>
+    {!ready?<p>Email recovery is not connected yet. If you can sign in, use Owner tools → Change password. Otherwise contact your CRM administrator.</p>:<>
+      <p>{sent?"If your account is eligible, check your inbox and spam folder. The latest code works once for 15 minutes.":"Enter the email you use to sign in."}</p>
+      <form onSubmit={async event=>{
+        event.preventDefault();
+        const data=new FormData(event.currentTarget);
+        const email=data.get("email"),password=data.get("password");
+        if(sent && password!==data.get("confirmPassword"))return setError("New passwords do not match.");
+        setBusy(true);setError("");
+        try{
+          if(!sent){await accountRequest({action:"forgot",email});setSent(true);}
+          else{
+            await accountRequest({action:"recover",email,code:data.get("code"),password});
+            location.replace("/?password=updated");
+          }
+        }catch(e){setError((e as Error).message);}
+        finally{setBusy(false);}
+      }}>
+        <Credential name="email" label="Owner email"/>
+        {sent && <>
+          <label>Email code<input required name="code" autoComplete="one-time-code" maxLength={64}/></label>
+          <Credential name="password" label="New password" setup/>
+          <Credential name="confirmPassword" label="Confirm new password" setup/>
+          <small>This signs you out on all devices.</small>
+        </>}
+        {error && <p role="alert" className="notice error">{error}</p>}
+        <button className="button primary" disabled={busy}>{sent?"Reset password":"Email me a code"}</button>
+        {sent && <button type="button" className="text-button" disabled={busy} onClick={()=>{setSent(false);setError("")}}>Request another code after one minute</button>}
+      </form>
+    </>}
+    <button type="button" style={{marginTop:18}} className="text-button" disabled={busy} onClick={back}>Back to sign-in</button>
+  </>;
 }

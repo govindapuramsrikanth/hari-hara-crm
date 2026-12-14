@@ -33,17 +33,26 @@ for(const name of ["account","crm","export","market","call-notes"]){
   const result=await build({entryPoints:["app/api/"+name+"/route.ts"],platform:"node",format:"cjs",bundle:true,write:false,external:["cloudflare:workers"]});
   const mod={exports:{}};
   runInThisContext("(function(module,require){"+result.outputFiles[0].text+"\n})")(mod,id=>{
-    if(id==="cloudflare:workers")return {env};
+    if(id==="cloudflare:workers")return {env,waitUntil:promise=>{pendingMail=promise}};
     return process.getBuiltinModule(id);
   });
   routes[name]=mod.exports;
 }
-let provider;
+let provider,pendingMail,mailHandler;
+globalThis.mockMail=handler=>{
+  env.BREVO_API_KEY="test";
+  env.RECOVERY_FROM="service@example.invalid";
+  mailHandler=handler;
+};
+globalThis.waitForMail=()=>pendingMail;
+globalThis.ageMail=()=>db.exec("UPDATE accounts SET recovery_sent=recovery_sent-1000000");
+
 globalThis.mockNotes=handler=>{
   env.OPENAI_API_KEY=handler?"fake":"";
   provider=handler;
 };
 globalThis.fetch=async(url,init)=>{
+  if(new URL(url).hostname==="api.brevo.com") return mailHandler(JSON.parse(init.body));
   if(new URL(url).hostname==="api.openai.com") return provider(JSON.parse(init.body));
   const request=new Request(url,init);
   return routes[new URL(url).pathname.split("/").pop()][request.method](request);

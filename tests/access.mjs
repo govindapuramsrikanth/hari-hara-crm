@@ -167,7 +167,52 @@ await call("account",{...expiry,through:null},owner);
 await call("crm",null,restored,401);
 const renewed=await login(buyerEmail,registration.password);
 assert.equal((await crm(renewed)).leads.length,1);
-await call("account",{action:"logout"},renewed);
+const change={action:"changePassword",current:registration.password,password:randomUUID()};
+await call("account",change,"",401);
+await call("account",{...change,current:"wrong"},renewed,400);
+const second=await login(buyerEmail,registration.password);
+await call("account",change,renewed);
+await call("crm",null,renewed,401);
+await call("crm",null,second,401);
+await call("account",buyerLogin,"",401);
+const changed=await login(buyerEmail,change.password);
+const forgot={action:"forgot",email:buyerEmail};
+await call("account",forgot,"",503);
+if(globalThis.mockMail){
+  const sent=[];
+  let fail=false;
+  globalThis.mockMail(body=>{
+    sent.push(body);
+    return Response.json({},{status:fail?503:201});
+  });
+  async function send(email=buyerEmail){
+    await call("account",{...forgot,email},"",202);
+    await globalThis.waitForMail();
+  }
+  await send("unknown@example.invalid");
+  assert.equal(sent.length,0);
+  await send();await send();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].to[0].email,buyerEmail);
+  const code=()=>sent.at(-1).textContent.split("\n")[2];
+  const recover={action:"recover",email:buyerEmail,code:code(),password:randomUUID()};
+  await call("account",{...recover,email:ownerEmail},"",400);
+  await call("account",{...recover,code:"wrong"},"",400);
+  globalThis.ageMail();
+  await call("account",recover,"",400);
+  fail=true;
+  await send();
+  await call("account",{...recover,code:code()},"",400);
+  await call("crm",null,changed);
+  globalThis.ageMail();fail=false;
+  await send();recover.code=code();
+  await call("account",recover);
+  await call("account",recover,"",400);
+  await call("crm",null,changed,401);
+  await call("account",{...buyerLogin,password:change.password},"",401);
+  await login(buyerEmail,recover.password);
+}
+console.log("PASS password change and session revocation");
 console.log("PASS: admin permissions, suspension, expiry, renewal, session revocation and data retention");
 console.log("PASS: invite, replacement, revocation, account isolation and single use");
 await call("account",{action:"logout"},owner);

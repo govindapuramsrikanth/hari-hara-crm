@@ -1,5 +1,6 @@
 import {env} from "cloudflare:workers";
 import {indiaDay} from "../../crm-model";
+import {passwordActions,updatePassword,mailReady} from "../../passwords";
 import {defaults} from "../../quote-defaults";
 import {z} from "zod";
 import {staffEnabled,currentUser,hash,passwordHash,random,safeWrite,sessionCookie,sessionKey} from "../../auth";
@@ -9,6 +10,7 @@ const email=z.string().trim().toLowerCase().max(200).email();
 const password=z.string().min(12).max(128);
 const id=z.string().uuid();
 const schema=z.discriminatedUnion("action",[
+  ...passwordActions,
   z.object({action:z.literal("setup"),email,password}).strict(),
   z.object({action:z.literal("login"),email,password:z.string().min(1).max(128)}),
   z.object({action:z.literal("ledger")}).strict(),
@@ -40,7 +42,7 @@ export async function GET(req:Request) {
   const db=env.DB;
   if(!db) return error("Database unavailable.",503);
   const user=await currentUser(req);
-  if(!user) return reply({setup:await canSetup(req,db)});
+  if(!user) return reply({recovery:mailReady(),setup:await canSetup(req,db)});
   const staff=staffEnabled && user.role==="owner"?(await db.prepare("SELECT id,email,active FROM accounts WHERE workspace=? AND role='staff' ORDER BY email").bind(user.userId).all()).results:undefined;
   return reply({email:user.email,role:user.role,canInvite:user.accountId==="primary-owner" && user.role==="owner",staff});
 }
@@ -56,6 +58,7 @@ export async function POST(req:Request) {
   const parsed=schema.safeParse(raw);
   if(!parsed.success) return error("Check email and password. New passwords need 12–128 characters.");
   const input=parsed.data;
+  if(input.action==="forgot" || input.action==="recover" || input.action==="changePassword")return updatePassword(req,db,input);
   if(input.action==="logout") {
     await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sessionKey(req)).run();
     return reply({ok:true},200,sessionCookie(req,""));

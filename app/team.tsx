@@ -3,7 +3,7 @@ import {useState} from "react";
 
 export type Business={id:string;email:string;name:string|null;active:number;through:string|null};
 export type Receipt={id:string;buyer:string;paid:string;paise:number;method:string;voided:number|null};
-export type Account={receipts?:Receipt[];businesses?:Business[];today?:string;canInvite?:boolean;code?:string;expires?:number;email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
+export type Account={recovery?:boolean;receipts?:Receipt[];businesses?:Business[];today?:string;canInvite?:boolean;code?:string;expires?:number;email?:string;role?:"owner"|"staff";setup?:boolean;staff?:{id:string;email:string;active:number}[]};
 export async function accountRequest(body?:object):Promise<Account> {
   const res=await fetch("/api/account",{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
   const data=await res.json() as Account & {error?:string};
@@ -43,6 +43,7 @@ export function Team({account,update,settings}:{account:Account;update:(a:Accoun
       <button className="button primary" onClick={download} disabled={busy}>Export Excel</button>
     </div>
     <p>Owner · {account.email}</p>
+    <ChangePassword/>
     {error && <p role="alert" className="notice error">{error}</p>}
     {message && <p role="status" className="notice success">{message}</p>}
     {account.canInvite && <><BusinessAdmin/><BuyerInvite/></>}
@@ -176,4 +177,29 @@ function BusinessAdmin(){
       </section>)}
     </>}
   </div>;
+}
+
+function ChangePassword(){
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  return <details>
+    <summary style={{cursor:"pointer",fontWeight:600}}>Change password</summary>
+    <form onSubmit={async event=>{
+      event.preventDefault();
+      const fields=new FormData(event.currentTarget);
+      if(fields.get("password")!==fields.get("confirm"))return setError("New passwords do not match.");
+      setBusy(true);setError("");
+      try{
+        await accountRequest({action:"changePassword",current:fields.get("current"),password:fields.get("password")});
+        location.replace("/?password=updated");
+      }catch(e){setError((e as Error).message);setBusy(false);}
+    }}>
+      <label>Current password<input required type="password" name="current" autoComplete="current-password" maxLength={128}/></label>
+      <label>New password · 12 to 128 characters<input required type="password" name="password" autoComplete="new-password" minLength={12} maxLength={128}/></label>
+      <label>Confirm new password<input required type="password" name="confirm" autoComplete="new-password" minLength={12} maxLength={128}/></label>
+      <small>Saving signs you out on all devices. Save the new password in your password manager.</small>
+      {error && <p role="alert" className="notice error">{error}</p>}
+      <button disabled={busy} className="button primary">Save new password</button>
+    </form>
+  </details>;
 }
