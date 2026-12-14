@@ -1,0 +1,35 @@
+main.sign-in {background:radial-gradient(ellipse at top left,#dcebdd,transparent 65%),#f5f5ee;min-height:100svh;padding:clamp(14px,4vw,60px)}
+.auth-shell {width:min(100%,960px);display:grid;grid-template-columns:46% minmax(0,1fr);background:white;border-radius:26px;overflow:hidden;box-shadow:0 22px 70px #163e3020;border:1px solid #143e3012}
+.auth-story {position:relative;isolation:isolate;background:linear-gradient(155deg,#103e34 10%,#20604c 65%,#61905d);color:white;padding:44px 9% 300px;min-height:560px}
+.auth-brand {display:flex;align-items:center;gap:12px;font-size:23px;font-weight:700;letter-spacing:-.6px}
+.auth-brand svg {color:#c6e693}
+.auth-brand small,.auth-kicker {display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:2px}
+.auth-brand small {margin-top:3px;color:#dbeade}
+.auth-copy {font-size:clamp(30px,3.6vw,43px);letter-spacing:-.045em;line-height:1.13;font-weight:600;margin-top:64px}
+.farm {position:absolute;bottom:-1px;left:0;width:100%;z-index:-1}
+.auth-shell .login-box {align-self:center;padding:clamp(32px,5vw,68px);min-width:0}
+.auth-kicker {color:#287054}
+.sign-in .login-box h1 {font-size:clamp(29px,3.4vw,38px);letter-spacing:-.045em;margin-top:12px;line-height:1.15}
+.sign-in .login-box p {font-size:15px;margin:10px 0 26px}
+.sign-in .login-box .error {color:#942e27}
+.sign-in .login-box form {gap:20px}
+.credential>div {position:relative;display:flex;align-items:center;margin-top:8px;color:#62796e}
+.credential>div>svg {position:absolute;left:15px;pointer-events:none}
+.credential input {height:52px;border-radius:12px;padding:0 46px 0 43px}
+.credential input[type=email] {padding-right:12px}
+.credential input::-ms-reveal {display:none}
+.credential input:focus {outline:0;border-color:#287054;box-shadow:0 0 0 4px #2870541a}
+.credential button {position:absolute;right:4px;width:44px;height:44px;display:grid;place-items:center;border:0;background:transparent;color:#476458;border-radius:9px}
+.credential button:hover {background:#eef5ef}
+.auth-shell .button.primary {height:52px;border-radius:12px;background:#15533f;justify-content:center;gap:12px;margin-top:6px;font-size:16px;box-shadow:0 5px 12px #15533f24}
+.auth-shell .button.primary:hover {background:#103e34}
+@media(max-width:760px){
+  .auth-shell {grid-template-columns:minmax(0,1fr);max-width:480px;border-radius:20px}
+  .auth-story {min-height:0;padding:24px;overflow:hidden}
+  .auth-copy {display:none}
+  .farm {width:43%;left:auto;right:-4%;bottom:-16%}
+  .auth-brand {font-size:20px;gap:7px}
+  .auth-brand small {font-size:9px}
+  .auth-shell .login-box {padding:30px clamp(16px,6vw,34px)}
+  .credential input::placeholder {font-size:14px}
+}

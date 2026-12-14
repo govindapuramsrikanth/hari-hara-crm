@@ -1,7 +1,47 @@
 "use client";
 import {useEffect,useState} from "react";
-import {Crm,Brand} from "./workspace";
+import {Crm} from "./workspace";
 import {accountRequest,type Account} from "./team";
+
+import {ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Sprout} from "lucide-react";
+import "./signin.css";
+
+function Credential({label,name,setup=false}:{label:string;name:string;setup?:boolean}) {
+  const [visible,setVisible]=useState(false);
+  const password=name.toLowerCase().includes("password");
+  const Icon=password?LockKeyhole:Mail;
+  const Toggle=visible?EyeOff:Eye;
+  return <div className="credential">
+    <label htmlFor={name}>{label}</label>
+    <div>
+      <Icon size={18} aria-hidden/>
+      <input id={name} name={name} required
+        type={password?(visible?"text":"password"):"email"}
+        placeholder={password?(setup?"At least 12 characters":"Enter your password"):"name@company.com"}
+        autoComplete={password?(setup?"new-password":"current-password"):(setup?"off":"username")}
+        minLength={password&&setup?12:1} maxLength={password?128:200}/>
+      {password && <button type="button" aria-controls={name}
+        aria-label={(visible?"Hide ":"Show ")+label.toLowerCase()}
+        title={visible?"Hide password":"Show password"}
+        onClick={()=>setVisible(value=>!value)}><Toggle size={20} aria-hidden/></button>}
+    </div>
+  </div>;
+}
+
+function Farm(){
+  return <svg className="farm" viewBox="0 0 440 300" aria-hidden="true">
+    <circle cx="307" cy="140" r="66" fill="#ffda88"/>
+    <path fill="#88ab70" d="M0 195Q90 120 200 170T440 125V300H0Z"/>
+    <path fill="#55895c" d="M0 162Q150 156 440 284V300H0Z"/>
+    <path fill="#23654e" d="M0 293Q240 168 440 166V300H0Z"/>
+    {Array.from({length:10},(_,i)=><path key={i} d={`M${i*61-80} 310 Q${i*32+96} 215 440 166`} stroke="#92be70" strokeWidth="4" fill="none"/>)}
+    {[0,1,2].map(i=><g key={i} transform={`translate(${34+i*52} ${[102,46,135][i]}) rotate(${i*12-12})`} fill="#103e34">
+      <path d="M-6 250L-3 25H3L7 250Z M0 44Q-53 -22 -98 30Q-52 3 0 54 M0 48Q30 -8 88 24Q49 17 0 61 M0 49Q-2 -11 -43 -34Q-13 3 0 58 M0 43Q8 -18 39 -27Q15 2 0 58 M0 61Q55 20 97 81Q53 42 0 69"/>
+      {[85,129,173,217].map(y=><path key={y} d={"M-7 "+y+"h14"} stroke="#46745a" strokeWidth="3"/>)}
+    </g>)}
+    <path fill="#103e34" d="M0 220Q165 232 310 300H0Z"/>
+  </svg>;
+}
 
 export default function Home() {
   const [account,setAccount]=useState<Account>();
@@ -21,9 +61,16 @@ export default function Home() {
   },[]);
   if(account?.role) return <Crm key={account.email} account={account} updateAccount={setAccount}/>;
   const setup=account?.setup;
-  return <main className="sign-in"><section className="panel login-box">
-    <Brand/>
-    <h1>{setup?"Set up your team":"Sign in"}</h1>
+  return <main className="sign-in"><div className="auth-shell">
+    <aside className="auth-story">
+      <div className="auth-brand"><Sprout size={38} aria-hidden/><div>Hari Hara<small>Machinery CRM</small></div></div>
+      <div className="auth-copy">From first enquiry<br/>to final sale.</div>
+      <Farm/>
+    </aside>
+    <section className="login-box">
+    <div className="auth-kicker">Sales workspace</div>
+    <h1>{setup?"Set up your team":"Welcome back"}</h1>
+    <p>{setup?"Create owner and staff accounts with different emails and passwords.":"Sign in to manage your leads and follow-ups."}</p>
     {error && <p className="notice error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!account ? error ? <button className="button secondary" onClick={()=>location.reload()}>Retry</button> : <p>Opening workspace…</p> :
@@ -38,14 +85,13 @@ export default function Home() {
         } catch(e){setError((e as Error).message);}
         finally{setBusy(false);}
       }}>
-        <p>{setup?"Create one Owner and one Staff account. Use different emails and passwords of at least 12 characters. Both share this local CRM.":"Use your Owner or Staff account."}</p>
-        <label>{setup?"Owner email":"Email"}<input type="email" required name="email" autoComplete="username"/></label>
-        <label>{setup?"Owner password":"Password"}<input type="password" name="password" autoComplete={setup?"new-password":"current-password"} minLength={setup?12:1} maxLength={128} required/></label>
+        <Credential name="email" label={setup?"Owner email":"Email address"}/>
+        <Credential name="password" label={setup?"Owner password":"Password"} setup={setup}/>
         {setup && <>
-          <label>Staff email<input type="email" name="staffEmail" required autoComplete="off"/></label>
-          <label>Staff password<input type="password" minLength={12} maxLength={128} required autoComplete="new-password" name="staffPassword"/></label>
+          <Credential name="staffEmail" label="Staff email" setup/>
+          <Credential name="staffPassword" label="Staff password" setup/>
         </>}
-        <button className="button primary" disabled={busy}>{busy?"Please wait…":setup?"Create accounts":"Sign in"}</button>
+        <button className="button primary" disabled={busy}>{busy?"Please wait…":setup?"Create accounts":"Sign in"} <ArrowRight size={19} aria-hidden/></button>
       </form>}
-  </section></main>;
+  </section></div></main>;
 }
