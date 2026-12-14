@@ -13,7 +13,8 @@ db.database_name = "hari-hara-local-demo";
 db.migrations_dir = "../../drizzle";
 worker.vars = {...worker.vars, CRM_LOCAL_SETUP:"1"};
 mkdirSync(".wrangler",{recursive:true});
-const state = process.env.CRM_TEST_DB==="1" ? mkdtempSync(".wrangler/verification-") : ".wrangler/demo";
+const training=process.argv.includes("--training");
+const state = training || process.env.CRM_TEST_DB==="1" ? mkdtempSync(".wrangler/verification-") : ".wrangler/demo";
 worker.main = "demo.js";
 writeFileSync(config, JSON.stringify(worker));
 writeFileSync("dist/server/demo.js", `
@@ -40,6 +41,13 @@ function wrangler(...args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 wrangler("d1", "migrations", "apply", "DB");
+if(training){
+  const {trainingSQL}=await import("./training.mjs");
+  const file=resolve(state,"training.sql");
+  writeFileSync(file,trainingSQL());
+  wrangler("d1","execute","DB","--file",file);
+  console.log("15 fictional leads in a separate workspace. Do not contact these numbers.");
+}
 const aiEnv=resolve(".env.calls");
-const optionalEnv=process.env.CRM_TEST_DB!=="1" && existsSync(aiEnv) ? ["--env-file",aiEnv] : [];
+const optionalEnv=!training && process.env.CRM_TEST_DB!=="1" && existsSync(aiEnv) ? ["--env-file",aiEnv] : [];
 wrangler("dev",...optionalEnv, "--ip", "127.0.0.1", "--port", process.env.DEMO_PORT || "8787", "--inspector-port", "0");

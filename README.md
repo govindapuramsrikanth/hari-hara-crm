@@ -8,9 +8,13 @@ This public demo uses a generic machine illustration and contact placeholders.
 It contains no production database. Confirm contact details, prices and machine
 specifications before sharing any quotation or message with a buyer.
 
+## Why the CRM changed
+
+A machinery enquiry can arrive twice through different channels while an older buyer waits for a callback. Following the prototype review, the CRM now checks normalized mobile numbers, groups overdue tasks in India time and keeps a buyer timeline. Saved quotes preserve the prices used at creation. Outcome reports connect wins and losses to the original source. The current version limits access to the owner.
+
 ## Local demo on Windows
 
-Use Node.js 22.13 or later and npm. From this checkout run:
+Use Node.js 24 or newer and npm for the app and SQLite tests. Verified here with Node 26.13.1. From this checkout run:
 
 ```powershell
 npm.cmd run install:ci
@@ -27,6 +31,31 @@ On the first visit create an owner account with an email and a password of 12 to
 Keep the demo on loopback. Never deploy the generated demo entry or expose
 the setup screen through a tunnel. For a walkthrough, tests and hosted
 setup see [HACKATHON.md](HACKATHON.md).
+
+## Repeatable judge walkthrough
+
+Stop any running preview with Ctrl+C before rebuilding. On Windows a running server can lock the build folder and leave assets unavailable. If this happens, stop the server and repeat the command.
+
+After installing dependencies, run this from the repository root in PowerShell.
+
+```powershell
+$env:DEMO_PORT='8789'
+npm.cmd run demo:training
+```
+
+Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0006 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
+
+1. Quick Add a Justdial enquiry for Demo Asha using the example below. Close the details and add it again without +91 to see duplicate prevention.
+2. On a narrow screen, find Demo buyer 2 under Today → Overdue. Preview WhatsApp in Telugu and close without sending.
+3. Log outcome, enter a fictional call note and schedule Prepare quotation for tomorrow. Save and check the timeline.
+4. In Owner tools → Business settings fill the fictional terms and tax, then save. In Leads open Demo buyer 2, create and save a quotation and download the PDF.
+5. Check Reports → All time. Log Won for Demo buyer 2 and verify WhatsApp moves from zero wins to one of four. Use Owner tools → Export Excel to download the workbook.
+
+The local wrapper sets CRM_LOCAL_SETUP for loopback setup and binds DB to local D1. DEMO_PORT defaults to 8787. CRM_TEST_DB=1 selects a fresh empty verification database for the access suite. The training command skips the optional .env.calls file. No key is needed. To return to the regular demo, stop training, set the desired port and run npm.cmd run demo.
+
+Run npm.cmd test, npm.cmd run test:access, npm.cmd run lint, node_modules/.bin/tsc.cmd --noEmit --incremental false and npm.cmd run build to check a checkout. See [verification and hosting notes](HACKATHON.md) for details.
+
+These checks use fictional data and simulated provider responses. Physical phone testing, printing and live AI quality remain unverified. Live marketplace intake, automated campaigns, scoring and service management are future work.
 
 ## Capture enquiries
 
@@ -83,7 +112,7 @@ reason and accepts an optional note. The timeline retains prior outcomes.
 
 Saving a quotation counts the lead as quoted. To record sending it, choose
 Quote Sent after sharing it or confirm the approved scheduled quotation
-was sent. The CRM stores staff confirmation, with no delivery tracking.
+was sent. The CRM stores owner confirmation, with no delivery tracking.
 
 **Reports** shows all enquiries by default. Choose a week to see buyers
 added Monday through Sunday in India time and their current outcomes.

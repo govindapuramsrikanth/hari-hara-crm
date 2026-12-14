@@ -43,3 +43,15 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Private imports, business documents and exports
+/exports/
+/private/
+*.xlsx
+*.xls
+*.pdf
+*.sqlite*
+*.db
+*.csv
+!examples/demo.csv
+!public/sample-leads.csv

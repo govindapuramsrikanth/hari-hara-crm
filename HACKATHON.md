@@ -6,11 +6,9 @@ A small machinery seller receives enquiries from several channels. Two people ma
 
 ## Three-minute walkthrough
 
-1. **0:00–0:35** Start with the local setup in README.md. Sign in as owner and import examples/demo.csv into an empty workspace. Preview all 15 rows. Import again to demonstrate duplicate detection. These are fictional examples. Never call or message the numbers.
-2. **0:35–1:10** Open Today. Choose a buyer, review a message in their preferred language and close it without sending. Log a simulated call and set a callback in India time. Show the timeline.
-3. **1:10–1:45** Open the buyer's payback estimate. Enter 50000, 100, 20, 8 and 200 in order. A daily surplus of INR 1,000 recovers INR 50,000 in 50 selling days. Increase daily costs to INR 1,200 to show why a purchase might be unsuitable.
-4. **1:45–2:25** In Quotations fill the fictional settings. Create a numbered quote, inspect the discount, tax and terms, then download the PDF. A saved quote and a sent quote are tracked separately.
-5. **2:25–3:00** Mark one buyer Won and another Lost with a reason. Compare sources in Reports. Download the owner workbook.
+Follow the [training walkthrough](README.md#repeatable-judge-walkthrough). The training command loads 15 fictional leads with dates and stages. Importing the raw CSV alone creates new enquiries without the staged history.
+
+For an optional payback example enter 50000, 100, 20, 8 and 200 in order. A daily surplus of INR 1,000 recovers INR 50,000 in 50 selling days.
 
 ## What Codex helped with
 
@@ -30,7 +28,7 @@ npm.cmd run build
 
 The access suite runs the actual route handlers with an in-memory SQLite adapter. To repeat against Wrangler, use a fresh terminal with port 8789 free. Set CRM_TEST_DB to 1 and DEMO_PORT to 8789 in the environment, then run npm run demo. Wait for the server and run node tests/access.mjs in a second terminal. This creates temporary accounts. Stop that server after testing.
 
-Before showing the demo on a phone, check sign-in, navigation, import review, Today, Leads, Follow-ups, Pipeline, Reports, Team and quote preview at 360 and 390 CSS pixels. Verify the keyboard leaves Save reachable and the PDF fits on paper. These are manual checks.
+Before showing the demo on a phone, check sign-in, navigation, import review, Today, Leads, Follow-ups, Pipeline, Reports, Owner tools and quote preview at 360 and 390 CSS pixels. Verify the keyboard leaves Save reachable and the PDF fits on paper. These are manual checks.
 
 ## Deployment for a new private workspace
 
