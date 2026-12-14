@@ -93,6 +93,7 @@ export const accounts = sqliteTable("accounts", {
   active:integer().notNull().default(1),
   failures:integer().notNull().default(0),
   recoveryStatus:text("recovery_status"),
+  recoveryAttempts:integer("recovery_attempts").notNull().default(0),
   recoveryHash:text("recovery_hash"),
   recoverySent:integer("recovery_sent"),
   recoveryWindow:integer("recovery_window"),

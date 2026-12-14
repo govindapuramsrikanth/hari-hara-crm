@@ -195,6 +195,7 @@ if(globalThis.mockMail){
   assert.equal(sent.length,1);
   assert.equal(sent[0].to[0].email,buyerEmail);
   const code=()=>sent.at(-1).textContent.split("\n")[2];
+  assert.match(code(),/^[0-9]{6}$/);
   const recover={action:"recover",email:buyerEmail,code:code(),password:randomUUID()};
   await call("account",{...recover,email:ownerEmail},"",400);
   await call("account",{...recover,code:"wrong"},"",400);
@@ -205,6 +206,11 @@ if(globalThis.mockMail){
   await call("account",{...recover,code:code()},"",400);
   await call("crm",null,changed);
   globalThis.ageMail();fail=false;
+  await send();recover.code=code();
+  const wrong=code()==="000000"?"111111":"000000";
+  for(let n=0;n<5;n++)await call("account",{...recover,code:wrong},"",400);
+  await call("account",recover,"",400);
+  globalThis.ageMail();
   await send();recover.code=code();
   await call("account",recover);
   await call("account",recover,"",400);

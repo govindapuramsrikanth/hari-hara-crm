@@ -1,21 +1,24 @@
+import {randomInt} from "node:crypto";
 import {env,waitUntil} from "cloudflare:workers";
 import {z} from "zod";
-import {currentUser,hash,passwordHash,random,sessionCookie} from "./auth";
+import {currentUser,passwordHash,random,sessionCookie} from "./auth";
 
 const email=z.string().trim().toLowerCase().max(200).email();
 const password=z.string().min(12).max(128);
 export const passwordActions=[
   z.object({action:z.literal("changePassword"),current:z.string().min(1).max(128),password}).strict(),
   z.object({action:z.literal("forgot"),email}).strict(),
-  z.object({action:z.literal("recover"),email,code:z.string().trim().max(64),password}).strict()
+  z.object({action:z.literal("recover"),email,code:z.string().trim().regex(/^[0-9]{6}$/),password}).strict()
 ] as const;
 type Input=z.infer<(typeof passwordActions)[number]>;
 export const mailReady=()=>!!env.BREVO_API_KEY?.trim() && email.safeParse(env.RECOVERY_FROM).success;
 const minute=60000;
 
 async function issue(db:D1Database,address:string){
-  const code=random().slice(0,24), digest=await hash(code), now=Date.now();
-  const result=await db.prepare(`UPDATE accounts SET recovery_status='pending',recovery_hash=?,recovery_sent=?,
+  const code=randomInt(1000000).toString().padStart(6,"0");
+  const salt=random();
+  const digest=salt+"."+await passwordHash(code,salt), now=Date.now();
+  const result=await db.prepare(`UPDATE accounts SET recovery_attempts=0,recovery_status='pending',recovery_hash=?,recovery_sent=?,
     recovery_count=CASE WHEN recovery_window IS NULL OR recovery_window<=? THEN 1 ELSE recovery_count+1 END,
     recovery_window=CASE WHEN recovery_window IS NULL OR recovery_window<=? THEN ? ELSE recovery_window END
     WHERE email=? AND active=1 AND role='owner'
@@ -30,7 +33,7 @@ async function issue(db:D1Database,address:string){
       headers:{"api-key":env.BREVO_API_KEY!.trim(),"Content-Type":"application/json"},
       body:JSON.stringify({sender:{name:"Hari Hara CRM",email:env.RECOVERY_FROM!.trim()},to:[{email:address}],
         subject:"Reset your Hari Hara CRM password",
-        textContent:"Enter this code on the CRM sign-in page within 15 minutes.\n\n"+code.match(/.{4}/g)!.join("-")+"\n\nNever share it. If you did not request a reset, ignore this email."})
+        textContent:"Enter this code on the CRM sign-in page within 15 minutes.\n\n"+code+"\n\nNever share it. If you did not request a reset, ignore this email."})
     });
     if(response.ok)outcome="accepted";
     else{
@@ -84,10 +87,20 @@ export async function updatePassword(req:Request,db:D1Database,input:Input){
     if(input.current===input.password)return result(400,"Choose a different password.");
     accountId=user.accountId;condition="digest=?";expected=row.digest;
   }else{
-    expected=await hash(input.code.replace(/[-\s]/g,"").toLowerCase());
-    const row=await db.prepare("SELECT id FROM accounts WHERE email=? AND recovery_hash=? AND recovery_sent>? AND active=1 AND role='owner'")
-      .bind(input.email,expected,Date.now()-15*minute).first<{id:string}>();
+    // Reserve a guess atomically so concurrent requests share the same five attempts.
+    const row=await db.prepare(`UPDATE accounts SET recovery_attempts=recovery_attempts+1
+      WHERE email=? AND recovery_hash IS NOT NULL AND recovery_status='accepted'
+      AND recovery_attempts<5 AND recovery_sent>? AND active=1 AND role='owner'
+      RETURNING id,recovery_hash AS token`)
+      .bind(input.email,Date.now()-15*minute).first<{id:string;token:string}>();
     if(!row)return invalid();
+    const [salt,stored]=row.token.split(".");
+    if(!stored || stored.length!==64)return invalid();
+    const actual=await passwordHash(input.code,salt);
+    let mismatch=0;
+    for(let i=0;i<64;i++)mismatch|=actual.charCodeAt(i)^stored.charCodeAt(i);
+    if(mismatch)return invalid();
+    expected=row.token;
     accountId=row.id;
     condition="recovery_hash=? AND recovery_sent>(unixepoch()*1000-900000)";
   }

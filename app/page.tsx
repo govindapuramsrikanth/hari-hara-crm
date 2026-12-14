@@ -118,7 +118,7 @@ function Recovery({ready,back}:{ready:boolean;back:()=>void}){
   return <>
     <h1>Reset password</h1>
     {!ready?<p>Email recovery is not connected yet. If you can sign in, use Owner tools → Change password. Otherwise contact your CRM administrator.</p>:<>
-      <p>{sent?"If your account is eligible, check your inbox and spam folder. The latest code works once for 15 minutes.":"Enter the email you use to sign in."}</p>
+      <p>{sent?"If your account is eligible, check your inbox and spam folder. The latest six-digit code works once for 15 minutes. You have five attempts.":"Enter the email you use to sign in."}</p>
       <form onSubmit={async event=>{
         event.preventDefault();
         const data=new FormData(event.currentTarget);
@@ -136,7 +136,7 @@ function Recovery({ready,back}:{ready:boolean;back:()=>void}){
       }}>
         <Credential name="email" label="Owner email"/>
         {sent && <>
-          <label>Email code<input required name="code" autoComplete="one-time-code" maxLength={64}/></label>
+          <label>Six-digit email code<input required name="code" inputMode="numeric" pattern="[0-9]{6}" placeholder="000000" autoComplete="one-time-code" minLength={6} maxLength={6}/></label>
           <Credential name="password" label="New password" setup/>
           <Credential name="confirmPassword" label="Confirm new password" setup/>
           <small>This signs you out on all devices.</small>

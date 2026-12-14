@@ -1,0 +1,1 @@
+ALTER TABLE `accounts` ADD `recovery_attempts` integer DEFAULT 0 NOT NULL;

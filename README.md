@@ -51,7 +51,7 @@ $env:DEMO_PORT='8789'
 npm.cmd run demo:training
 ```
 
-Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0010 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
+Open http://127.0.0.1:8789 and create a temporary owner account using an invented email such as owner@example.invalid and a unique password. Each launch creates a new local database under the ignored .wrangler/verification-* folders, applies migrations 0000 through 0012 and seeds 15 fictional buyers from examples/demo.csv. Dates are relative to today in India. This leaves the regular database untouched. Never call or message the example numbers.
 
 1. Quick Add a Justdial enquiry for Demo Asha using the example below. Close the details and add it again without +91 to see duplicate prevention.
 2. On a narrow screen, find Demo buyer 2 under Today → Overdue. Preview WhatsApp in Telugu and close without sending.
@@ -183,4 +183,4 @@ Use Owner tools → Change password with the current password. Save the new pass
 
 To activate Forgot password, verify the sending address in Brevo and create a dedicated transactional email API key. In Cloudflare Workers → hari-hara-crm → Settings → Variables and Secrets add BREVO_API_KEY and RECOVERY_FROM as secrets. RECOVERY_FROM is the verified sender address only. Deploy the settings and request a code using a registered email you control. Do not paste keys, passwords or codes in chat, issues or Git.
 
-The app sends the recipient address and code through Brevo. Codes are stored only as digests, valid once for 15 minutes. Requests are limited to one per minute and five per hour per account. Only the newest code works. Without the sender and key, the reset page explains that delivery is unavailable. Local automated tests use a simulated sender.
+The app sends the recipient address and code through Brevo. Six-digit codes are stored as salted digests, valid once for 15 minutes with five attempts. Requests are limited to one per minute and five per hour per account. Only the newest code works. Without the sender and key, the reset page explains that delivery is unavailable. Local automated tests use a simulated sender.

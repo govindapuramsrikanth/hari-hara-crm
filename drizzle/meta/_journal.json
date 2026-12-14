@@ -85,6 +85,13 @@
       "when": 1797250606728,
       "tag": "0011_delivery_status",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797251012444,
+      "tag": "0012_recovery_attempts",
+      "breakpoints": true
     }
   ]
 }
