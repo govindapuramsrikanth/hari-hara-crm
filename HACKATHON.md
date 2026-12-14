@@ -10,7 +10,7 @@ A small machinery seller receives enquiries from several channels. Two people ma
 2. **0:35–1:10** Open Today. Choose a buyer, review a message in their preferred language and close it without sending. Log a simulated call and set a callback in India time. Show the timeline.
 3. **1:10–1:45** Open the buyer's payback estimate. Enter 50000, 100, 20, 8 and 200 in order. A daily surplus of INR 1,000 recovers INR 50,000 in 50 selling days. Increase daily costs to INR 1,200 to show why a purchase might be unsuitable.
 4. **1:45–2:25** In Quotations fill the fictional settings. Create a numbered quote, inspect the discount, tax and terms, then download the PDF. A saved quote and a sent quote are tracked separately.
-5. **2:25–3:00** Mark one buyer Won and another Lost with a reason. Compare sources in Reports. Download the owner workbook and show the restricted staff view.
+5. **2:25–3:00** Mark one buyer Won and another Lost with a reason. Compare sources in Reports. Download the owner workbook.
 
 ## What Codex helped with
 
@@ -51,7 +51,7 @@ npx wrangler d1 execute DB --remote --config dist/server/wrangler.json --file OW
 npx wrangler deploy --config dist/server/wrangler.json
 ~~~
 
-4. Use the standard worker entry. Keep CRM_LOCAL_SETUP unset and never deploy demo.json. Confirm anonymous requests cannot read records, then sign in as owner and add staff. Test sign-out and disable a test staff account. Back up D1 before upgrades. For rollback restore the prior worker and a compatible database backup.
+4. Use the standard worker entry. Keep CRM_LOCAL_SETUP unset and never deploy demo.json. Confirm anonymous requests cannot read records, then sign in as owner. Test sign-out and verify staff cannot sign in. Back up D1 before upgrades. For rollback restore the prior worker and a compatible database backup.
 
 ## Scope and limits
 

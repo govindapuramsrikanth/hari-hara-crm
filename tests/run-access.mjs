@@ -48,5 +48,12 @@ globalThis.fetch=async(url,init)=>{
   const request=new Request(url,init);
   return routes[new URL(url).pathname.split("/").pop()][request.method](request);
 };
+globalThis.seedStaff=async(id,email)=>{
+  const token="a".repeat(64);
+  const {createHash}=await import("node:crypto");
+  db.prepare("INSERT INTO accounts(id,workspace,email,role,salt,digest) SELECT ?,workspace,?,'staff',salt,digest FROM accounts WHERE role='owner'").run(id,email);
+  db.prepare("INSERT INTO sessions(token_hash,account_id,expires) VALUES(?,?,?)").run(createHash("sha256").update(token).digest("hex"),id,Date.now()+60000);
+  return "hh_session="+token;
+};
 await import("./access.mjs");
 db.close();

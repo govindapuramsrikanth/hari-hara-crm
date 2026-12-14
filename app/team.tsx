@@ -43,6 +43,7 @@ export function Team({account,update,settings}:{account:Account;update:(a:Accoun
     <p>Owner · {account.email}</p>
     {error && <p role="alert" className="notice error">{error}</p>}
     {message && <p role="status" className="notice success">{message}</p>}
+    {account.staff && <>
     <h3>Staff access</h3>
     {account.staff?.map(person=><section key={person.id}>
       <strong>{person.email}</strong> · {person.active?"Active":"Disabled"}
@@ -67,5 +68,6 @@ export function Team({account,update,settings}:{account:Account;update:(a:Accoun
       <label>Password · 12 characters minimum<input name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password"/></label>
       <button className="button primary" disabled={busy}>Create staff account</button>
     </form>
+    </>}
   </div>;
 }

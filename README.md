@@ -22,11 +22,7 @@ Run the demo command again after edits. It builds the app, applies pending
 Drizzle migrations to local D1 in `.wrangler/demo`, and starts a loopback-only
 preview. The first run starts empty. Use fictional records only.
 
-On the first visit create one owner and one staff account with distinct
-emails and passwords of 12 to 128 characters. Sign in with either account.
-Both see the same sales records. The owner manages staff, prices, terms
-and the Excel export. Disabling staff or resetting their password revokes
-their sessions. Sessions expire after eight hours.
+On the first visit create an owner account with an email and a password of 12 to 128 characters. Existing owners can use their current credentials. Sessions expire after eight hours. Staff sign-in, existing staff sessions and staff management are disabled. Stored staff accounts and business records are preserved.
 
 Keep the demo on loopback. Never deploy the generated demo entry or expose
 the setup screen through a tunnel. For a walkthrough, tests and hosted

@@ -1,13 +1,13 @@
 import {env} from "cloudflare:workers";
 import {z} from "zod";
-import {currentUser,hash,passwordHash,random,safeWrite,sessionCookie,sessionKey} from "../../auth";
+import {staffEnabled,currentUser,hash,passwordHash,random,safeWrite,sessionCookie,sessionKey} from "../../auth";
 
 export const dynamic="force-dynamic";
 const email=z.string().trim().toLowerCase().max(200).email();
 const password=z.string().min(12).max(128);
 const id=z.string().uuid();
 const schema=z.discriminatedUnion("action",[
-  z.object({action:z.literal("setup"),email,password,staffEmail:email,staffPassword:password}),
+  z.object({action:z.literal("setup"),email,password}).strict(),
   z.object({action:z.literal("login"),email,password:z.string().min(1).max(128)}),
   z.object({action:z.literal("logout")}),
   z.object({action:z.literal("create"),email,password}),
@@ -30,7 +30,7 @@ export async function GET(req:Request) {
   if(!db) return error("Database unavailable.",503);
   const user=await currentUser(req);
   if(!user) return reply({setup:await canSetup(req,db)});
-  const staff=user.role==="owner"?(await db.prepare("SELECT id,email,active FROM accounts WHERE workspace=? AND role='staff' ORDER BY email").bind(user.userId).all()).results:undefined;
+  const staff=staffEnabled && user.role==="owner"?(await db.prepare("SELECT id,email,active FROM accounts WHERE workspace=? AND role='staff' ORDER BY email").bind(user.userId).all()).results:undefined;
   return reply({email:user.email,role:user.role,staff});
 }
 
@@ -56,14 +56,13 @@ export async function POST(req:Request) {
   }
   if(input.action==="setup") {
     if(!await canSetup(req,db)) return error("Setup unavailable.",403);
-    if(input.email===input.staffEmail || input.password===input.staffPassword) return error("Choose different emails and passwords for the two accounts.");
     try {
-      await db.batch([await insert("local-demo","owner",input.email,input.password),await insert("local-demo","staff",input.staffEmail,input.staffPassword)]);
-    } catch {return error("Accounts could not be created. Reload to check setup.",409);}
+      await (await insert("local-demo","owner",input.email,input.password)).run();
+    } catch {return error("Owner account could not be created. Reload to check setup.",409);}
     return reply({ok:true},201);
   }
   if(input.action==="login") {
-    const account=await db.prepare("SELECT id,salt,digest,active,blocked_until FROM accounts WHERE email=?").bind(input.email)
+    const account=await db.prepare("SELECT id,salt,digest,active,blocked_until FROM accounts WHERE email=? AND (role='owner' OR ?=1)").bind(input.email,Number(staffEnabled))
       .first<{id:string;salt:string;digest:string;active:number;blocked_until:number}>();
     const now=Date.now();
     const digest=await passwordHash(input.password,account?.salt??random());
@@ -79,14 +78,15 @@ export async function POST(req:Request) {
     const result=await db.batch([
       db.prepare("DELETE FROM sessions WHERE expires<=? OR token_hash=?").bind(now,await sessionKey(req)),
       db.prepare("UPDATE accounts SET failures=0,blocked_until=0 WHERE id=?").bind(account.id),
-      db.prepare("INSERT INTO sessions(token_hash,account_id,expires) SELECT ?,id,? FROM accounts WHERE id=? AND digest=? AND active=1")
-        .bind(await hash(token),now+28800000,account.id,digest)
+      db.prepare("INSERT INTO sessions(token_hash,account_id,expires) SELECT ?,id,? FROM accounts WHERE id=? AND digest=? AND active=1 AND (role='owner' OR ?=1)")
+        .bind(await hash(token),now+28800000,account.id,digest,Number(staffEnabled))
     ]);
     if(!result[2].meta.changes) return error("Please sign in again.",401);
     return reply({ok:true},200,sessionCookie(req,token));
   }
   const user=await currentUser(req);
   if(!user || user.role!=="owner") return error("Owner access required.",user?403:401);
+  if(!staffEnabled) return error("Staff access is disabled.",403);
   if(input.action==="create") {
     try {await (await insert(user.userId,"staff",input.email,input.password)).run();}
     catch {return error("Cannot create this account. Check for a duplicate email.",409);}

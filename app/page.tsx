@@ -69,8 +69,8 @@ export default function Home() {
     </aside>
     <section className="login-box">
     <div className="auth-kicker">Sales workspace</div>
-    <h1>{setup?"Set up your team":"Welcome back"}</h1>
-    <p>{setup?"Create owner and staff accounts with different emails and passwords.":"Sign in to manage your leads and follow-ups."}</p>
+    <h1>{setup?"Create owner account":"Owner sign-in"}</h1>
+    <p>{setup?"Use your email and a password of at least 12 characters.":"Sign in to manage your leads and follow-ups."}</p>
     {error && <p className="notice error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!account ? error ? <button className="button secondary" onClick={()=>location.reload()}>Retry</button> : <p>Opening workspace…</p> :
@@ -80,18 +80,14 @@ export default function Home() {
         setBusy(true);setError("");
         try {
           await accountRequest({...values,action:setup?"setup":"login"});
-          if(setup) setNotice("Accounts created. Sign in with either email.");
+          if(setup) setNotice("Owner account created. Sign in to continue.");
           setAccount(await accountRequest());
         } catch(e){setError((e as Error).message);}
         finally{setBusy(false);}
       }}>
-        <Credential name="email" label={setup?"Owner email":"Email address"}/>
+        <Credential name="email" label="Owner email"/>
         <Credential name="password" label={setup?"Owner password":"Password"} setup={setup}/>
-        {setup && <>
-          <Credential name="staffEmail" label="Staff email" setup/>
-          <Credential name="staffPassword" label="Staff password" setup/>
-        </>}
-        <button className="button primary" disabled={busy}>{busy?"Please wait…":setup?"Create accounts":"Sign in"} <ArrowRight size={19} aria-hidden/></button>
+        <button className="button primary" disabled={busy}>{busy?"Please wait…":setup?"Create owner account":"Sign in"} <ArrowRight size={19} aria-hidden/></button>
       </form>}
   </section></div></main>;
 }
